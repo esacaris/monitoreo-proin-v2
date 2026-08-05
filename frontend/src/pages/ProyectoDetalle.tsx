@@ -7,9 +7,6 @@ import {
 } from '@mui/material'
 import {
   ArrowBack as BackIcon,
-  CheckCircle as CheckIcon,
-  RadioButtonUnchecked as PendingIcon,
-  Warning as WarnIcon,
 } from '@mui/icons-material'
 import proyectoService, { Proyecto } from '../services/proyectoService'
 import api from '../services/api'
@@ -20,23 +17,23 @@ function TabPanel({ children, value, index }: TabPanelProps) {
 }
 
 interface Hito {
-  id: number; numero: number; descripcion: string; fecha_inicio: string
-  fecha_fin: string; estado: string; indicador?: string; meta?: string
+  id: number; numero_hito: number; descripcion: string; fecha_inicio: string
+  fecha_fin: string; estado: string; porcentaje_avance_hito: number
 }
 
 interface Actividad {
-  id: number; descripcion: string; responsable?: string; mes_inicio: number
-  mes_fin: number; estado: string; porcentaje_avance: number
+  id: number; descripcion: string; estado: string
+  meses?: { mes: number; programado: boolean; ejecutado: boolean; porcentaje_avance: number }[]
 }
 
 interface Compra {
-  id: number; descripcion: string; tipo: string; monto_estimado?: number
-  etapa_actual: string; proveedor?: string; created_at: string
+  id: number; descripcion: string; tipo: string; costo_referencial?: number
+  costo_total?: number; etapa_actual: string; created_at: string
 }
 
 interface InventarioItem {
-  id: number; nombre: string; descripcion?: string; cantidad: number
-  unidad: string; estado: string
+  id: number; descripcion: string; cantidad: number; tipo?: string
+  evaluacion?: string; responsable?: string
 }
 
 const ESTADO_HITO_COLOR: Record<string, 'success' | 'warning' | 'default' | 'error'> = {
@@ -87,7 +84,10 @@ export default function ProyectoDetalle() {
     } else if (tab === 4) {
       api.get(`/compras/proyecto/${pid}`).then(r => setCompras(r.data)).catch(() => {})
     } else if (tab === 5) {
-      api.get(`/inventarios/proyecto/${pid}`).then(r => setInventario(r.data)).catch(() => {})
+      Promise.all([
+        api.get(`/inventarios/materiales/${pid}`),
+        api.get(`/inventarios/insumos/${pid}`),
+      ]).then(([m, i]) => setInventario([...m.data, ...i.data])).catch(() => {})
     }
   }, [tab, id, proyecto])
 
@@ -209,8 +209,7 @@ export default function ProyectoDetalle() {
                   <TableRow>
                     <TableCell>#</TableCell>
                     <TableCell>Descripción</TableCell>
-                    <TableCell>Indicador</TableCell>
-                    <TableCell>Meta</TableCell>
+                    <TableCell>Avance</TableCell>
                     <TableCell>Fecha Fin</TableCell>
                     <TableCell>Estado</TableCell>
                   </TableRow>
@@ -218,10 +217,14 @@ export default function ProyectoDetalle() {
                 <TableBody>
                   {hitos.map((h) => (
                     <TableRow key={h.id}>
-                      <TableCell>{h.numero}</TableCell>
+                      <TableCell>{h.numero_hito}</TableCell>
                       <TableCell>{h.descripcion}</TableCell>
-                      <TableCell>{h.indicador || '—'}</TableCell>
-                      <TableCell>{h.meta || '—'}</TableCell>
+                      <TableCell sx={{ minWidth: 120 }}>
+                        <Box display="flex" alignItems="center" gap={1}>
+                          <LinearProgress value={h.porcentaje_avance_hito} variant="determinate" sx={{ flexGrow: 1 }} />
+                          <Typography variant="caption">{h.porcentaje_avance_hito}%</Typography>
+                        </Box>
+                      </TableCell>
                       <TableCell>{h.fecha_fin ? new Date(h.fecha_fin).toLocaleDateString('es-PE') : '—'}</TableCell>
                       <TableCell>
                         <Chip label={h.estado} color={ESTADO_HITO_COLOR[h.estado] ?? 'default'} size="small" />
@@ -243,29 +246,30 @@ export default function ProyectoDetalle() {
                 <TableHead>
                   <TableRow>
                     <TableCell>Actividad</TableCell>
-                    <TableCell>Responsable</TableCell>
-                    <TableCell>Meses</TableCell>
-                    <TableCell>Avance</TableCell>
+                    <TableCell>Meses programados</TableCell>
                     <TableCell>Estado</TableCell>
                   </TableRow>
                 </TableHead>
                 <TableBody>
-                  {actividades.map((a) => (
-                    <TableRow key={a.id}>
-                      <TableCell>{a.descripcion}</TableCell>
-                      <TableCell>{a.responsable || '—'}</TableCell>
-                      <TableCell>{a.mes_inicio}–{a.mes_fin}</TableCell>
-                      <TableCell sx={{ minWidth: 120 }}>
-                        <Box display="flex" alignItems="center" gap={1}>
-                          <LinearProgress value={a.porcentaje_avance} variant="determinate" sx={{ flexGrow: 1 }} />
-                          <Typography variant="caption">{a.porcentaje_avance}%</Typography>
-                        </Box>
-                      </TableCell>
-                      <TableCell>
-                        <Chip label={a.estado} size="small" color={a.estado === 'completada' ? 'success' : 'default'} />
-                      </TableCell>
-                    </TableRow>
-                  ))}
+                  {actividades.map((a) => {
+                    const mesesProg = a.meses?.filter(m => m.programado).map(m => m.mes) ?? []
+                    const avgAvance = a.meses?.length
+                      ? Math.round(a.meses.reduce((s, m) => s + m.porcentaje_avance, 0) / a.meses.length)
+                      : 0
+                    return (
+                      <TableRow key={a.id}>
+                        <TableCell>{a.descripcion}</TableCell>
+                        <TableCell>
+                          {mesesProg.length > 0
+                            ? `Mes ${mesesProg[0]}–${mesesProg[mesesProg.length - 1]} (${avgAvance}%)`
+                            : '—'}
+                        </TableCell>
+                        <TableCell>
+                          <Chip label={a.estado} size="small" color={a.estado === 'completada' ? 'success' : 'default'} />
+                        </TableCell>
+                      </TableRow>
+                    )
+                  })}
                 </TableBody>
               </Table>
             </TableContainer>
@@ -301,7 +305,7 @@ export default function ProyectoDetalle() {
                         <Chip label={c.tipo === 'bien' ? 'Bien' : 'Servicio'} size="small"
                           color={c.tipo === 'bien' ? 'info' : 'secondary'} />
                       </TableCell>
-                      <TableCell>{c.monto_estimado ? `S/ ${c.monto_estimado.toLocaleString('es-PE')}` : '—'}</TableCell>
+                      <TableCell>{c.costo_referencial ? `S/ ${c.costo_referencial.toLocaleString('es-PE')}` : '—'}</TableCell>
                       <TableCell>{ESTADO_ETAPA[c.etapa_actual] ?? c.etapa_actual}</TableCell>
                       <TableCell>{new Date(c.created_at).toLocaleDateString('es-PE')}</TableCell>
                     </TableRow>
@@ -320,24 +324,24 @@ export default function ProyectoDetalle() {
               <Table size="small">
                 <TableHead>
                   <TableRow>
-                    <TableCell>Nombre</TableCell>
                     <TableCell>Descripción</TableCell>
+                    <TableCell>Tipo</TableCell>
                     <TableCell>Cantidad</TableCell>
-                    <TableCell>Unidad</TableCell>
-                    <TableCell>Estado</TableCell>
+                    <TableCell>Evaluación</TableCell>
+                    <TableCell>Responsable</TableCell>
                   </TableRow>
                 </TableHead>
                 <TableBody>
                   {inventario.map((item) => (
                     <TableRow key={item.id}>
-                      <TableCell>{item.nombre}</TableCell>
-                      <TableCell>{item.descripcion || '—'}</TableCell>
+                      <TableCell>{item.descripcion}</TableCell>
+                      <TableCell>{item.tipo || '—'}</TableCell>
                       <TableCell>{item.cantidad}</TableCell>
-                      <TableCell>{item.unidad}</TableCell>
                       <TableCell>
-                        <Chip label={item.estado} size="small"
-                          color={item.estado === 'disponible' ? 'success' : item.estado === 'agotado' ? 'error' : 'default'} />
+                        <Chip label={item.evaluacion || '—'} size="small"
+                          color={item.evaluacion === 'C' ? 'success' : item.evaluacion === 'NC' ? 'error' : 'default'} />
                       </TableCell>
+                      <TableCell>{item.responsable || '—'}</TableCell>
                     </TableRow>
                   ))}
                 </TableBody>

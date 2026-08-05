@@ -3,7 +3,7 @@ import {
   Alert, Box, Button, Chip, CircularProgress, Dialog, DialogActions,
   DialogContent, DialogTitle, FormControl, Grid, InputLabel, MenuItem,
   Paper, Select, Step, StepLabel, Stepper, Table, TableBody, TableCell,
-  TableContainer, TableHead, TableRow, TextField, Typography, Tooltip,
+  TableContainer, TableHead, TableRow, TextField, Typography,
 } from '@mui/material'
 import { Add as AddIcon, ShoppingCart as CartIcon } from '@mui/icons-material'
 import { useAuth } from '../context/AuthContext'
@@ -13,21 +13,17 @@ interface SolicitudCompra {
   id: number
   descripcion: string
   tipo: string
-  monto_estimado?: number
+  costo_referencial?: number
+  costo_total?: number
   etapa_actual: string
-  proveedor?: string
+  estado: string
   created_at: string
   seguimientos?: SeguimientoCompra[]
 }
 
 interface SeguimientoCompra {
-  id: number
-  oficina: string
-  orden: number
-  estado: string
-  fecha_inicio?: string
-  fecha_fin?: string
-  observaciones?: string
+  id: number; oficina: string; orden: number; estado: string
+  fecha_ingreso?: string; responsable?: string; observaciones?: string
 }
 
 const FLUJO_BIENES = [
@@ -44,10 +40,17 @@ const FLUJO_SERVICIOS = [
 const ETAPA_LABELS: Record<string, string> = {
   emision_oficio: 'Emisión Oficio', igi: 'IGI', vicerrectorado: 'Vicerrectorado',
   dga: 'DGA', abastecimiento: 'Abastecimiento', presupuesto: 'Presupuesto',
-  planificacion: 'Planificación', estudio_mercado: 'Estudio de Mercado',
-  emision_orden: 'Emisión de Orden', recepcion_almacen: 'Recepción Almacén',
+  planificacion: 'Planificación', estudio_mercado: 'Estudio Mercado',
+  emision_orden: 'Emisión Orden', recepcion_almacen: 'Recepción Almacén',
   informe_culminacion: 'Informe Culminación', conformidad: 'Conformidad',
 }
+
+const ESTADO_SOLICITUD: Record<string, 'default' | 'warning' | 'success' | 'error'> = {
+  en_tramite: 'warning', aprobada: 'success', rechazada: 'error',
+  completada: 'success', cancelada: 'default',
+}
+
+const today = () => new Date().toISOString().slice(0, 10)
 
 export default function Compras() {
   const { proyectoId, isMonitor, isIP, isAsistenteAdmin } = useAuth()
@@ -59,7 +62,13 @@ export default function Compras() {
   const [createDialog, setCreateDialog] = useState(false)
   const [detailDialog, setDetailDialog] = useState<SolicitudCompra | null>(null)
   const [saving, setSaving] = useState(false)
-  const [form, setForm] = useState({ descripcion: '', tipo: 'bien', monto_estimado: '', proveedor: '' })
+  const [form, setForm] = useState({
+    descripcion: '', tipo: 'bien',
+    costo_referencial: '', costo_total: '',
+    clasificador: '', cantidad: '', unidad_medida: '',
+    numero_oficio: '', observaciones: '',
+    fecha_solicitud: today(),
+  })
 
   const load = () => {
     if (!proyectoId) return
@@ -79,11 +88,13 @@ export default function Compras() {
       await api.post('/compras/', {
         ...form,
         proyecto_id: proyectoId,
-        monto_estimado: form.monto_estimado ? Number(form.monto_estimado) : undefined,
+        costo_referencial: form.costo_referencial ? Number(form.costo_referencial) : undefined,
+        costo_total: form.costo_total ? Number(form.costo_total) : undefined,
+        cantidad: form.cantidad ? Number(form.cantidad) : undefined,
       })
       setSuccess('Solicitud creada correctamente.')
       setCreateDialog(false)
-      setForm({ descripcion: '', tipo: 'bien', monto_estimado: '', proveedor: '' })
+      setForm({ descripcion: '', tipo: 'bien', costo_referencial: '', costo_total: '', clasificador: '', cantidad: '', unidad_medida: '', numero_oficio: '', observaciones: '', fecha_solicitud: today() })
       load()
     } catch {
       setError('Error al crear la solicitud.')
@@ -132,11 +143,11 @@ export default function Compras() {
               <TableRow sx={{ '& th': { fontWeight: 'bold', bgcolor: 'grey.50' } }}>
                 <TableCell>Descripción</TableCell>
                 <TableCell>Tipo</TableCell>
-                <TableCell>Monto Est.</TableCell>
-                <TableCell>Proveedor</TableCell>
+                <TableCell>Costo Ref.</TableCell>
                 <TableCell>Etapa Actual</TableCell>
+                <TableCell>Estado</TableCell>
                 <TableCell>Fecha</TableCell>
-                <TableCell>Ver</TableCell>
+                <TableCell></TableCell>
               </TableRow>
             </TableHead>
             <TableBody>
@@ -147,15 +158,14 @@ export default function Compras() {
                     <Chip label={c.tipo === 'bien' ? 'Bien' : 'Servicio'} size="small"
                       color={c.tipo === 'bien' ? 'info' : 'secondary'} />
                   </TableCell>
-                  <TableCell>{c.monto_estimado ? `S/ ${c.monto_estimado.toLocaleString('es-PE')}` : '—'}</TableCell>
-                  <TableCell>{c.proveedor || '—'}</TableCell>
+                  <TableCell>{c.costo_referencial ? `S/ ${c.costo_referencial.toLocaleString('es-PE')}` : '—'}</TableCell>
+                  <TableCell>{ETAPA_LABELS[c.etapa_actual] ?? c.etapa_actual ?? '—'}</TableCell>
                   <TableCell>
-                    <Chip label={ETAPA_LABELS[c.etapa_actual] ?? c.etapa_actual} size="small"
-                      color={c.etapa_actual === 'conformidad' ? 'success' : 'default'} />
+                    <Chip label={c.estado} size="small" color={ESTADO_SOLICITUD[c.estado] ?? 'default'} />
                   </TableCell>
                   <TableCell>{new Date(c.created_at).toLocaleDateString('es-PE')}</TableCell>
                   <TableCell>
-                    <Button size="small" onClick={() => openDetail(c)}>Flujo</Button>
+                    <Button size="small" onClick={() => openDetail(c)}>Ver flujo</Button>
                   </TableCell>
                 </TableRow>
               ))}
@@ -170,8 +180,8 @@ export default function Compras() {
         <DialogContent>
           <Grid container spacing={2} sx={{ mt: 0.5 }}>
             <Grid item xs={12}>
-              <TextField fullWidth size="small" label="Descripción" value={form.descripcion}
-                onChange={e => setForm(f => ({ ...f, descripcion: e.target.value }))} required />
+              <TextField fullWidth size="small" label="Descripción" required value={form.descripcion}
+                onChange={e => setForm(f => ({ ...f, descripcion: e.target.value }))} />
             </Grid>
             <Grid item xs={12} sm={6}>
               <FormControl fullWidth size="small">
@@ -183,12 +193,41 @@ export default function Compras() {
               </FormControl>
             </Grid>
             <Grid item xs={12} sm={6}>
-              <TextField fullWidth size="small" label="Monto Estimado (S/)" type="number"
-                value={form.monto_estimado} onChange={e => setForm(f => ({ ...f, monto_estimado: e.target.value }))} />
+              <TextField fullWidth size="small" label="Fecha Solicitud" type="date"
+                InputLabelProps={{ shrink: true }} value={form.fecha_solicitud}
+                onChange={e => setForm(f => ({ ...f, fecha_solicitud: e.target.value }))} />
+            </Grid>
+            <Grid item xs={6}>
+              <TextField fullWidth size="small" label="Costo Referencial (S/)" type="number"
+                value={form.costo_referencial}
+                onChange={e => setForm(f => ({ ...f, costo_referencial: e.target.value }))} />
+            </Grid>
+            <Grid item xs={6}>
+              <TextField fullWidth size="small" label="Costo Total (S/)" type="number"
+                value={form.costo_total}
+                onChange={e => setForm(f => ({ ...f, costo_total: e.target.value }))} />
+            </Grid>
+            <Grid item xs={6}>
+              <TextField fullWidth size="small" label="Cantidad" type="number"
+                value={form.cantidad}
+                onChange={e => setForm(f => ({ ...f, cantidad: e.target.value }))} />
+            </Grid>
+            <Grid item xs={6}>
+              <TextField fullWidth size="small" label="Unidad Medida" value={form.unidad_medida}
+                onChange={e => setForm(f => ({ ...f, unidad_medida: e.target.value }))} />
             </Grid>
             <Grid item xs={12}>
-              <TextField fullWidth size="small" label="Proveedor (opcional)" value={form.proveedor}
-                onChange={e => setForm(f => ({ ...f, proveedor: e.target.value }))} />
+              <TextField fullWidth size="small" label="Clasificador Presupuestal" value={form.clasificador}
+                onChange={e => setForm(f => ({ ...f, clasificador: e.target.value }))} />
+            </Grid>
+            <Grid item xs={12}>
+              <TextField fullWidth size="small" label="N° Oficio (si ya tiene)" value={form.numero_oficio}
+                onChange={e => setForm(f => ({ ...f, numero_oficio: e.target.value }))} />
+            </Grid>
+            <Grid item xs={12}>
+              <TextField fullWidth size="small" label="Observaciones" multiline rows={2}
+                value={form.observaciones}
+                onChange={e => setForm(f => ({ ...f, observaciones: e.target.value }))} />
             </Grid>
           </Grid>
         </DialogContent>
@@ -202,11 +241,18 @@ export default function Compras() {
 
       {/* Detalle / flujo */}
       <Dialog open={!!detailDialog} onClose={() => setDetailDialog(null)} maxWidth="md" fullWidth>
-        <DialogTitle>Flujo de {detailDialog?.tipo === 'bien' ? 'Adquisición' : 'Contratación'}</DialogTitle>
+        <DialogTitle>
+          Flujo de {detailDialog?.tipo === 'bien' ? 'Adquisición' : 'Contratación de Servicio'}
+        </DialogTitle>
         <DialogContent>
           {detailDialog && (
             <>
-              <Typography variant="body2" color="text.secondary" mb={3}>{detailDialog.descripcion}</Typography>
+              <Typography variant="body2" color="text.secondary" mb={1}>{detailDialog.descripcion}</Typography>
+              {detailDialog.costo_referencial && (
+                <Typography variant="body2" mb={3}>
+                  Costo referencial: <strong>S/ {detailDialog.costo_referencial.toLocaleString('es-PE')}</strong>
+                </Typography>
+              )}
               <Stepper activeStep={etapaIdx} alternativeLabel>
                 {flujo.map((etapa) => (
                   <Step key={etapa}>
@@ -214,6 +260,36 @@ export default function Compras() {
                   </Step>
                 ))}
               </Stepper>
+              {detailDialog.seguimientos && detailDialog.seguimientos.length > 0 && (
+                <Box mt={3}>
+                  <Typography variant="subtitle2" gutterBottom>Seguimiento por etapa</Typography>
+                  <TableContainer>
+                    <Table size="small">
+                      <TableHead>
+                        <TableRow>
+                          <TableCell>Oficina</TableCell>
+                          <TableCell>Estado</TableCell>
+                          <TableCell>Fecha Ingreso</TableCell>
+                          <TableCell>Responsable</TableCell>
+                        </TableRow>
+                      </TableHead>
+                      <TableBody>
+                        {detailDialog.seguimientos.map(s => (
+                          <TableRow key={s.id}>
+                            <TableCell>{ETAPA_LABELS[s.oficina] ?? s.oficina}</TableCell>
+                            <TableCell>
+                              <Chip label={s.estado} size="small"
+                                color={s.estado === 'aprobado' ? 'success' : s.estado === 'en_revision' ? 'warning' : 'default'} />
+                            </TableCell>
+                            <TableCell>{s.fecha_ingreso ? new Date(s.fecha_ingreso).toLocaleDateString('es-PE') : '—'}</TableCell>
+                            <TableCell>{s.responsable || '—'}</TableCell>
+                          </TableRow>
+                        ))}
+                      </TableBody>
+                    </Table>
+                  </TableContainer>
+                </Box>
+              )}
             </>
           )}
         </DialogContent>

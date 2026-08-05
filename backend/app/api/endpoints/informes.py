@@ -9,7 +9,7 @@ from app.models.proyecto import EquipoProyecto
 from app.models.hito import Hito
 from app.models.informe import InformeHito, AvanceTrimestralTecnico
 from app.schemas.informe import (
-    InformeHitoCreate, InformeHito as InfHitoSchema,
+    InformeHitoCreate, InformeHitoUpdate, InformeHito as InfHitoSchema,
     AvanceTrimestralTecnicoCreate, AvanceTrimestralTecnico as AvanceSchema
 )
 
@@ -45,6 +45,20 @@ def create_informe_hito(inf_in: InformeHitoCreate, db: Session = Depends(get_db)
 def list_avances_trimestrales(proyecto_id: int, db: Session = Depends(get_db), current_user: User = Depends(get_current_active_user)):
     check_access(proyecto_id, current_user, db)
     return db.query(AvanceTrimestralTecnico).filter(AvanceTrimestralTecnico.proyecto_id == proyecto_id).all()
+
+@router.put("/hito/{informe_id}", response_model=InfHitoSchema)
+def update_informe_hito(informe_id: int, data: InformeHitoUpdate, db: Session = Depends(get_db), current_user: User = Depends(get_current_active_user)):
+    inf = db.query(InformeHito).filter(InformeHito.id == informe_id).first()
+    if not inf:
+        raise HTTPException(404)
+    hito = db.query(Hito).filter(Hito.id == inf.hito_id).first()
+    check_access(hito.proyecto_id, current_user, db)
+    for k, v in data.dict(exclude_unset=True).items():
+        if hasattr(inf, k):
+            setattr(inf, k, v)
+    db.commit()
+    db.refresh(inf)
+    return inf
 
 @router.post("/trimestral", response_model=AvanceSchema, status_code=201)
 def create_avance_trimestral(av_in: AvanceTrimestralTecnicoCreate, db: Session = Depends(get_db), current_user: User = Depends(get_current_active_user)):

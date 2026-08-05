@@ -34,6 +34,14 @@ def list_compras(proyecto_id: int, db: Session = Depends(get_db), current_user: 
     check_access(proyecto_id, current_user, db)
     return db.query(SolicitudCompra).filter(SolicitudCompra.proyecto_id == proyecto_id).all()
 
+@router.get("/{solicitud_id}", response_model=SolCompraSchema)
+def get_compra(solicitud_id: int, db: Session = Depends(get_db), current_user: User = Depends(get_current_active_user)):
+    sol = db.query(SolicitudCompra).filter(SolicitudCompra.id == solicitud_id).first()
+    if not sol:
+        raise HTTPException(404)
+    check_access(sol.proyecto_id, current_user, db)
+    return sol
+
 @router.post("/", response_model=SolCompraSchema, status_code=201)
 def create_solicitud(sol_in: SolicitudCompraCreate, db: Session = Depends(get_db), current_user: User = Depends(get_current_active_user)):
     check_access(sol_in.proyecto_id, current_user, db)
