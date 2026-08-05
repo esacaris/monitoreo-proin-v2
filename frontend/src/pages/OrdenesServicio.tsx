@@ -32,13 +32,25 @@ const ESTADO_COLOR: Record<string, 'success' | 'warning' | 'error' | 'default' |
   suspendido: 'default',
 }
 
-function AlertaBanner({ ordenes }: { ordenes: OrdenServicio[] }) {
+function AlertaBanner({ ordenes, esAdmin }: { ordenes: OrdenServicio[]; esAdmin?: boolean }) {
   if (ordenes.length === 0) return null
   return (
     <Box sx={{ mb: 2, display: 'flex', flexDirection: 'column', gap: 1 }}>
       {ordenes.map(o => {
         const cfg = o.alerta ? ALERTA_CONFIG[o.alerta] : null
         if (!cfg) return null
+
+        let mensaje = ''
+        if (o.alerta === 'vencido') {
+          mensaje = `Venció hace ${Math.abs(o.dias_restantes ?? 0)} días`
+        } else if (o.alerta === 'nuevo_servicio') {
+          mensaje = esAdmin
+            ? `Quedan ${o.dias_restantes} días — GESTIONAR SIGUIENTE SERVICIO`
+            : `Quedan ${o.dias_restantes} días — solicitar siguiente servicio`
+        } else {
+          mensaje = `Quedan ${o.dias_restantes} días (vence ${o.fecha_fin})`
+        }
+
         return (
           <Alert
             key={o.id}
@@ -47,12 +59,7 @@ function AlertaBanner({ ordenes }: { ordenes: OrdenServicio[] }) {
             icon={cfg.icon}
           >
             <strong>Orden {o.numero_orden ?? `#${o.id}`}</strong> — {o.descripcion}
-            {' · '}
-            {o.alerta === 'vencido'
-              ? `Venció hace ${Math.abs(o.dias_restantes ?? 0)} días`
-              : o.alerta === 'nuevo_servicio'
-              ? `Quedan ${o.dias_restantes} días — SOLICITAR SIGUIENTE SERVICIO`
-              : `Quedan ${o.dias_restantes} días (vence ${o.fecha_fin})`}
+            {' · '}{mensaje}
           </Alert>
         )
       })}
@@ -137,7 +144,8 @@ export default function OrdenesServicio() {
   const fileRef = useRef<HTMLInputElement>(null)
 
   const canManage = isMonitor || isIP || isAsistenteAdmin
-  const canApprove = isMonitor || isIP
+  const canApprove = isMonitor || isIP           // solo IP/Monitor dan el VB
+  const puedeVerAlertas = isMonitor || isIP || isAsistenteAdmin  // admin gestiona el pedido
   const esAsistente = isAsistenteAdmin || isAsistenteTecnico
 
   const loadData = async () => {
@@ -148,7 +156,7 @@ export default function OrdenesServicio() {
         esAsistente
           ? ordenesService.getMisOrdenes()
           : ordenesService.getByProyecto(proyectoId, filtroTipo || undefined, filtroEstado || undefined),
-        canApprove ? ordenesService.getAlertas(proyectoId) : Promise.resolve([]),
+        puedeVerAlertas ? ordenesService.getAlertas(proyectoId) : Promise.resolve([]),
         usuariosService.getByProyecto(proyectoId),
       ])
       setOrdenes(ords)
@@ -281,7 +289,7 @@ export default function OrdenesServicio() {
       {success && <Alert severity="success" onClose={() => setSuccess('')} sx={{ mb: 2 }}>{success}</Alert>}
 
       {/* Alertas activas */}
-      {canApprove && <AlertaBanner ordenes={alertas} />}
+      {puedeVerAlertas && <AlertaBanner ordenes={alertas} esAdmin={isAsistenteAdmin} />}
 
       {/* Filtros */}
       {!esAsistente && (
@@ -390,9 +398,26 @@ export default function OrdenesServicio() {
                     </TableCell>
                     <TableCell>
                       <Box display="flex" gap={0.5}>
-                        {o.doc_informe_path && <Tooltip title="Informe subido"><DocIcon color="success" fontSize="small" /></Tooltip>}
-                        {o.doc_data_bruta_path && <Tooltip title="Data bruta subida"><DocIcon color="primary" fontSize="small" /></Tooltip>}
-                        {o.doc_original_path && <Tooltip title="Documento original subido"><DocIcon color="action" fontSize="small" /></Tooltip>}
+                        {o.doc_informe_path && (
+                          <Tooltip title={o.tipo_asistente === 'tecnico' ? 'Informe técnico ✓' : 'Informe administrativo ✓'}>
+                            <DocIcon color="success" fontSize="small" />
+                          </Tooltip>
+                        )}
+                        {o.doc_data_bruta_path && (
+                          <Tooltip title="Data bruta / resultados ✓">
+                            <DocIcon color="primary" fontSize="small" />
+                          </Tooltip>
+                        )}
+                        {o.doc_original_path && (
+                          <Tooltip title="Documento original ✓">
+                            <DocIcon color="action" fontSize="small" />
+                          </Tooltip>
+                        )}
+                        {!o.doc_informe_path && !o.doc_data_bruta_path && !o.doc_original_path && o.estado === 'activo' && (
+                          <Tooltip title="Sin documentos subidos">
+                            <WarningIcon color="warning" fontSize="small" />
+                          </Tooltip>
+                        )}
                       </Box>
                     </TableCell>
                     <TableCell>
@@ -404,25 +429,16 @@ export default function OrdenesServicio() {
                             </IconButton>
                           </Tooltip>
                         )}
-                        {/* Subir documento (asistentes) */}
-                        {esAsistente && o.asistente_id === /* current user */ undefined && o.estado === 'activo' && (
-                          <Tooltip title="Subir documento">
-                            <IconButton size="small" color="primary"
-                              onClick={() => { setOrdenSel(o); setDlgDoc(true) }}>
-                              <UploadIcon fontSize="small" />
-                            </IconButton>
-                          </Tooltip>
-                        )}
-                        {/* Subir doc visible para cualquier asistente de su propia orden */}
+                        {/* Subir informe / data bruta / documento original */}
                         {esAsistente && o.estado === 'activo' && (
-                          <Tooltip title="Subir documento">
+                          <Tooltip title="Subir informe o documento">
                             <IconButton size="small" color="primary"
                               onClick={() => { setOrdenSel(o); setDlgDoc(true) }}>
                               <UploadIcon fontSize="small" />
                             </IconButton>
                           </Tooltip>
                         )}
-                        {/* Conformidad (IP/Monitor) */}
+                        {/* Conformidad — solo IP / Monitor */}
                         {canApprove && o.conformidad_ip == null && o.estado === 'activo' && (
                           <Tooltip title="Dar conformidad">
                             <IconButton size="small" color="success"
@@ -549,23 +565,41 @@ export default function OrdenesServicio() {
 
       {/* ── Dialog subir documento ── */}
       <Dialog open={dlgDoc} onClose={() => setDlgDoc(false)} maxWidth="sm" fullWidth>
-        <DialogTitle>Subir Documento de Sustento</DialogTitle>
+        <DialogTitle>
+          {isAsistenteTecnico ? 'Subir Informe Técnico / Data' : 'Subir Documento de Sustento'}
+        </DialogTitle>
         <DialogContent>
           <Typography variant="body2" sx={{ mb: 2 }}>{ordenSel?.descripcion}</Typography>
+
+          {/* Documentos ya subidos */}
+          <Box display="flex" gap={1} flexWrap="wrap" mb={2}>
+            {ordenSel?.doc_informe_path && <Chip icon={<DocIcon />} label="Informe ✓" color="success" size="small" />}
+            {ordenSel?.doc_data_bruta_path && <Chip icon={<DocIcon />} label="Data bruta ✓" color="primary" size="small" />}
+            {ordenSel?.doc_original_path && <Chip icon={<DocIcon />} label="Doc. original ✓" color="default" size="small" />}
+          </Box>
+
           <FormControl fullWidth size="small" sx={{ mb: 2 }}>
             <InputLabel>Tipo de documento</InputLabel>
             <Select value={tipoDoc} label="Tipo de documento" onChange={e => setTipoDoc(e.target.value)}>
-              <MenuItem value="informe">Informe mensual</MenuItem>
-              <MenuItem value="data_bruta">Data bruta / Resultados</MenuItem>
-              <MenuItem value="original">Documento original</MenuItem>
+              {/* Asistente técnico: informe técnico + data bruta */}
+              {isAsistenteTecnico && <MenuItem value="informe">Informe técnico mensual</MenuItem>}
+              {isAsistenteTecnico && <MenuItem value="data_bruta">Data bruta / Resultados experimentales</MenuItem>}
+              {/* Asistente admin: informe administrativo + documento original */}
+              {isAsistenteAdmin && <MenuItem value="informe">Informe administrativo mensual</MenuItem>}
+              {isAsistenteAdmin && <MenuItem value="original">Documento original (orden, contrato, etc.)</MenuItem>}
+              {/* IP/Monitor pueden subir cualquiera */}
+              {canApprove && <MenuItem value="informe">Informe mensual</MenuItem>}
+              {canApprove && <MenuItem value="data_bruta">Data bruta</MenuItem>}
+              {canApprove && <MenuItem value="original">Documento original</MenuItem>}
             </Select>
           </FormControl>
+
           <input ref={fileRef} type="file" hidden onChange={e => setFileDoc(e.target.files?.[0] ?? null)} />
           <Button variant="outlined" startIcon={<UploadIcon />} onClick={() => fileRef.current?.click()}>
             {fileDoc ? fileDoc.name : 'Seleccionar archivo'}
           </Button>
           <Typography variant="caption" display="block" color="text.secondary" sx={{ mt: 1 }}>
-            Se guardará en Nextcloud: Administrativo/{new Date().getFullYear()}/Ordenes/
+            Se guardará en Nextcloud › Administrativo/{new Date().getFullYear()}/Ordenes/
           </Typography>
         </DialogContent>
         <DialogActions>
