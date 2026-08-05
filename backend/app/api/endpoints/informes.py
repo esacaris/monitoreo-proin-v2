@@ -7,10 +7,10 @@ from app.db.session import get_db
 from app.models.user import User
 from app.models.proyecto import EquipoProyecto
 from app.models.hito import Hito
-from app.models.informe import InformeHito, AvanceTrimestr alTecnico
+from app.models.informe import InformeHito, AvanceTrimestralTecnico
 from app.schemas.informe import (
     InformeHitoCreate, InformeHito as InfHitoSchema,
-    AvanceTrimestr alTecnicoCreate, AvanceTrimestr alTecnico as AvanceSchema
+    AvanceTrimestralTecnicoCreate, AvanceTrimestralTecnico as AvanceSchema
 )
 
 router = APIRouter()
@@ -44,12 +44,12 @@ def create_informe_hito(inf_in: InformeHitoCreate, db: Session = Depends(get_db)
 @router.get("/trimestral/{proyecto_id}", response_model=List[AvanceSchema])
 def list_avances_trimestrales(proyecto_id: int, db: Session = Depends(get_db), current_user: User = Depends(get_current_active_user)):
     check_access(proyecto_id, current_user, db)
-    return db.query(AvanceTrimestr alTecnico).filter(AvanceTrimestr alTecnico.proyecto_id == proyecto_id).all()
+    return db.query(AvanceTrimestralTecnico).filter(AvanceTrimestralTecnico.proyecto_id == proyecto_id).all()
 
 @router.post("/trimestral", response_model=AvanceSchema, status_code=201)
-def create_avance_trimestral(av_in: AvanceTrimestr alTecnicoCreate, db: Session = Depends(get_db), current_user: User = Depends(get_current_active_user)):
+def create_avance_trimestral(av_in: AvanceTrimestralTecnicoCreate, db: Session = Depends(get_db), current_user: User = Depends(get_current_active_user)):
     check_access(av_in.proyecto_id, current_user, db)
-    av = AvanceTrimestr alTecnico(**av_in.dict())
+    av = AvanceTrimestralTecnico(**av_in.dict())
     db.add(av)
     db.commit()
     db.refresh(av)

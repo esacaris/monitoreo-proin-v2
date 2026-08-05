@@ -15,6 +15,10 @@ import PGD from './pages/PGD'
 import DataProcessing from './pages/DataProcessing'
 import Usuarios from './pages/Usuarios'
 import OrdenesServicio from './pages/OrdenesServicio'
+import Informes from './pages/Informes'
+import Compras from './pages/Compras'
+import Inventarios from './pages/Inventarios'
+import Documentos from './pages/Documentos'
 
 // Components
 import Layout from './components/Layout'
@@ -84,6 +88,10 @@ function AppRoutes() {
         <Route path="/proyectos/:id" element={<ProyectoDetalle />} />
         <Route path="/tareas" element={<TareasDiarias />} />
         <Route path="/ordenes" element={<OrdenesServicio />} />
+        <Route path="/informes" element={<Informes />} />
+        <Route path="/compras" element={<Compras />} />
+        <Route path="/inventarios" element={<Inventarios />} />
+        <Route path="/documentos" element={<Documentos />} />
         <Route path="/nextcloud" element={<NextcloudPage />} />
         <Route path="/procesamiento" element={<DataProcessing />} />
         <Route path="/pgd" element={
