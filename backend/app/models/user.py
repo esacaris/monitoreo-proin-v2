@@ -43,3 +43,4 @@ class User(Base):
     tareas_asignadas = relationship("TareaDiaria", foreign_keys="TareaDiaria.asignado_a_id", back_populates="asignado_a")
     tareas_creadas = relationship("TareaDiaria", foreign_keys="TareaDiaria.asignado_por_id", back_populates="asignado_por")
     procesamientos = relationship("ProcesamientoDatos", back_populates="usuario")
+    ordenes_servicio = relationship("OrdenServicio", foreign_keys="OrdenServicio.asistente_id", back_populates="asistente")

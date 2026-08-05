@@ -14,7 +14,7 @@ from app.db.base import Base
 from app.api.endpoints import (
     auth, proyectos, hitos, actividades, gastos, inventarios,
     informes, compras, documentos, importacion,
-    tareas, nextcloud, pgd, procesamiento, usuarios
+    tareas, nextcloud, pgd, procesamiento, usuarios, ordenes
 )
 
 # Crear tablas
@@ -77,6 +77,7 @@ app.include_router(nextcloud.router, prefix=f"{settings.API_V1_STR}/nextcloud", 
 app.include_router(pgd.router, prefix=f"{settings.API_V1_STR}/pgd", tags=["PGD CONCYTEC"])
 app.include_router(procesamiento.router, prefix=f"{settings.API_V1_STR}/procesamiento", tags=["Procesamiento de Datos"])
 app.include_router(usuarios.router, prefix=f"{settings.API_V1_STR}/usuarios", tags=["Usuarios"])
+app.include_router(ordenes.router, prefix=f"{settings.API_V1_STR}/ordenes", tags=["Órdenes de Servicio"])
 
 
 if __name__ == "__main__":

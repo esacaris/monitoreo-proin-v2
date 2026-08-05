@@ -19,6 +19,7 @@ import {
   Article as ArticleIcon,
   Science as ScienceIcon,
   People as PeopleIcon,
+  Assignment as OrderIcon,
 } from '@mui/icons-material'
 import { useAuth } from '../context/AuthContext'
 
@@ -56,9 +57,10 @@ export default function Layout() {
     { text: 'Nextcloud', icon: <CloudIcon />, path: '/nextcloud', roles: ['all'] },
     { text: 'PGD CONCYTEC', icon: <ArticleIcon />, path: '/pgd', roles: ['monitor', 'investigador_principal'] },
     { text: 'Procesamiento', icon: <ScienceIcon />, path: '/procesamiento', roles: ['monitor', 'investigador_principal', 'asistente_tecnico'] },
-    { text: 'Informes', icon: <AssessmentIcon />, path: '/informes', roles: ['monitor', 'investigador_principal'] },
+    { text: 'Órdenes de Servicio', icon: <OrderIcon />, path: '/ordenes', roles: ['all'] },
+    { text: 'Informes', icon: <AssessmentIcon />, path: '/informes', roles: ['monitor', 'investigador_principal', 'asistente_administrativo', 'asistente_tecnico'] },
     { text: 'Compras/Servicios', icon: <ShoppingCartIcon />, path: '/compras', roles: ['monitor', 'investigador_principal', 'asistente_administrativo'] },
-    { text: 'Inventarios', icon: <InventoryIcon />, path: '/inventarios', roles: ['all'] },
+    { text: 'Inventarios', icon: <InventoryIcon />, path: '/inventarios', roles: ['monitor', 'investigador_principal', 'asistente_administrativo'] },
     { text: 'Documentos', icon: <DescriptionIcon />, path: '/documentos', roles: ['all'] },
     { text: 'Usuarios', icon: <PeopleIcon />, path: '/usuarios', roles: ['monitor'] },
   ]

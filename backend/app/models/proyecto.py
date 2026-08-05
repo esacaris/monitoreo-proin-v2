@@ -63,6 +63,7 @@ class Proyecto(Base):
     tareas_diarias = relationship("TareaDiaria", back_populates="proyecto", cascade="all, delete-orphan")
     pgd = relationship("PlanGestionDatos", back_populates="proyecto", uselist=False)
     procesamientos = relationship("ProcesamientoDatos", back_populates="proyecto")
+    ordenes_servicio = relationship("OrdenServicio", back_populates="proyecto", cascade="all, delete-orphan")
 
 
 class RolEquipo(str, enum.Enum):
