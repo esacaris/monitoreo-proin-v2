@@ -51,6 +51,7 @@ const authService = {
     localStorage.setItem('token', tokenData.access_token)
     localStorage.setItem('user_role', tokenData.user_role)
     localStorage.setItem('user_id', String(tokenData.user_id))
+    localStorage.removeItem('proyecto_id')
     if (tokenData.proyecto_id != null) {
       localStorage.setItem('proyecto_id', String(tokenData.proyecto_id))
     }
@@ -72,6 +73,7 @@ const authService = {
     localStorage.removeItem('user_role')
     localStorage.removeItem('user_id')
     localStorage.removeItem('proyecto_id')
+    localStorage.removeItem('proyecto_activo')
   },
 
   getToken() {

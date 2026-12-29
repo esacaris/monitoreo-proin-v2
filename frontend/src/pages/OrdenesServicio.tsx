@@ -10,7 +10,7 @@ import {
   Add as AddIcon, CheckCircle, Cancel, Upload as UploadIcon,
   Warning as WarningIcon, Block as BlockIcon, Refresh as RefreshIcon,
   ThumbUp, ThumbDown, Description as DocIcon, Edit as EditIcon,
-  NotificationsActive as AlertIcon,
+  NotificationsActive as AlertIcon, Autorenew as RenewIcon,
 } from '@mui/icons-material'
 import { useAuth } from '../context/AuthContext'
 import ordenesService, { OrdenServicio } from '../services/ordenesService'
@@ -116,7 +116,7 @@ const FORM_INIT: FormState = {
 // ──── Componente principal ────────────────────────────────────────────────────
 
 export default function OrdenesServicio() {
-  const { proyectoId, isMonitor, isIP, isAsistenteAdmin, isAsistenteTecnico } = useAuth()
+  const { user, proyectoId, isMonitor, isIP, isAsistenteAdmin, isAsistenteTecnico } = useAuth()
   const [ordenes, setOrdenes] = useState<OrdenServicio[]>([])
   const [alertas, setAlertas] = useState<OrdenServicio[]>([])
   const [usuarios, setUsuarios] = useState<User[]>([])
@@ -146,14 +146,14 @@ export default function OrdenesServicio() {
   const canManage = isMonitor || isIP || isAsistenteAdmin
   const canApprove = isMonitor || isIP           // solo IP/Monitor dan el VB
   const puedeVerAlertas = isMonitor || isIP || isAsistenteAdmin  // admin gestiona el pedido
-  const esAsistente = isAsistenteAdmin || isAsistenteTecnico
+  const soloPropias = isAsistenteTecnico     // el admin gestiona las órdenes de todo el equipo
 
   const loadData = async () => {
     if (!proyectoId) return
     setLoading(true)
     try {
       const [ords, alts, usrs] = await Promise.all([
-        esAsistente
+        soloPropias
           ? ordenesService.getMisOrdenes()
           : ordenesService.getByProyecto(proyectoId, filtroTipo || undefined, filtroEstado || undefined),
         puedeVerAlertas ? ordenesService.getAlertas(proyectoId) : Promise.resolve([]),
@@ -259,6 +259,17 @@ export default function OrdenesServicio() {
     }
   }
 
+  const handleRenovar = async (o: OrdenServicio) => {
+    if (!confirm(`¿Crear la siguiente orden de "${o.descripcion}" a continuación de la actual?`)) return
+    try {
+      await ordenesService.renovar(o.id)
+      setSuccess('Orden siguiente creada. Complete su N° de orden y SIAF con el botón editar.')
+      loadData()
+    } catch (e: any) {
+      setError(e.response?.data?.detail ?? 'Error')
+    }
+  }
+
   const asistentesDisp = usuarios.filter(u =>
     ['asistente_administrativo', 'asistente_tecnico'].includes(u.role)
   )
@@ -292,7 +303,7 @@ export default function OrdenesServicio() {
       {puedeVerAlertas && <AlertaBanner ordenes={alertas} esAdmin={isAsistenteAdmin} />}
 
       {/* Filtros */}
-      {!esAsistente && (
+      {!soloPropias && (
         <Box display="flex" gap={2} mb={2} flexWrap="wrap">
           <FormControl size="small" sx={{ minWidth: 160 }}>
             <InputLabel>Tipo asistente</InputLabel>
@@ -321,7 +332,7 @@ export default function OrdenesServicio() {
             <TableHead>
               <TableRow>
                 <TableCell>N° Orden / SIAF</TableCell>
-                {!esAsistente && <TableCell>Asistente</TableCell>}
+                {!soloPropias && <TableCell>Asistente</TableCell>}
                 <TableCell>Descripción</TableCell>
                 <TableCell>Tipo</TableCell>
                 <TableCell>Inicio</TableCell>
@@ -363,7 +374,7 @@ export default function OrdenesServicio() {
                         />
                       )}
                     </TableCell>
-                    {!esAsistente && (
+                    {!soloPropias && (
                       <TableCell>
                         <Typography fontSize={13}>{nombreAsistente(o.asistente_id)}</Typography>
                       </TableCell>
@@ -430,7 +441,7 @@ export default function OrdenesServicio() {
                           </Tooltip>
                         )}
                         {/* Subir informe / data bruta / documento original */}
-                        {esAsistente && o.estado === 'activo' && (
+                        {(o.asistente_id === user?.id || canApprove) && o.estado === 'activo' && (
                           <Tooltip title="Subir informe o documento">
                             <IconButton size="small" color="primary"
                               onClick={() => { setOrdenSel(o); setDlgDoc(true) }}>
@@ -444,6 +455,13 @@ export default function OrdenesServicio() {
                             <IconButton size="small" color="success"
                               onClick={() => { setOrdenSel(o); setDlgConformidad(true) }}>
                               <CheckCircle fontSize="small" />
+                            </IconButton>
+                          </Tooltip>
+                        )}
+                        {canManage && o.estado !== 'suspendido' && (
+                          <Tooltip title="Renovar: crear el siguiente servicio">
+                            <IconButton size="small" color="primary" onClick={() => handleRenovar(o)}>
+                              <RenewIcon fontSize="small" />
                             </IconButton>
                           </Tooltip>
                         )}

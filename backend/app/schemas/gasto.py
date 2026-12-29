@@ -1,7 +1,7 @@
 """
 Schemas de Gasto y Programación Financiera
 """
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from typing import Optional
 from datetime import date, datetime
 
@@ -15,7 +15,7 @@ class GastoBase(BaseModel):
     fecha_os_oc: Optional[date] = None
     registro_siaf: Optional[str] = None
     fase: Optional[str] = None
-    importe_total: float
+    importe_total: float = Field(gt=0)
     trimestre: Optional[int] = None
     tipo_periodo: Optional[str] = None
 

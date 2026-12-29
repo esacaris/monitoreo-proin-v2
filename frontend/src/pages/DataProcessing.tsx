@@ -76,7 +76,7 @@ function UVVisPanel() {
               Eg = {result.bandgap_ev.toFixed(3)} eV
             </Typography>
             <Box display="flex" gap={2} mt={1} flexWrap="wrap">
-              <Chip label={`Transición: ${result.transition_type}`} size="small" color="primary" />
+              <Chip label={`Transición: ${result.transition}`} size="small" color="primary" />
               <Chip label={`R² = ${result.r_squared.toFixed(4)}`} size="small"
                 color={result.r_squared > 0.99 ? 'success' : result.r_squared > 0.95 ? 'warning' : 'error'} />
             </Box>
@@ -145,14 +145,15 @@ function XRDPanel() {
         <Card>
           <CardContent>
             <Box display="flex" gap={2} flexWrap="wrap" mb={2}>
-              <Chip label={`${result.num_peaks} picos detectados`} color="primary" />
-              {result.scherrer_nm && (
+              <Chip label={`${result.n_peaks} picos detectados`} color="primary" />
+              {result.scherrer_nm != null && (
                 <Chip label={`D (Scherrer) = ${result.scherrer_nm.toFixed(1)} nm`} color="success" />
               )}
-              {result.williamson_hall && (
+              {result.williamson_hall?.error && <Chip label={result.williamson_hall.error} color="warning" />}
+              {result.williamson_hall?.cristallite_size_nm != null && (
                 <>
-                  <Chip label={`D (WH) = ${result.williamson_hall.crystallite_size_nm.toFixed(1)} nm`} color="secondary" />
-                  <Chip label={`ε = ${(result.williamson_hall.microstrain * 1000).toFixed(2)}×10⁻³`} color="warning" />
+                  <Chip label={`D (WH) = ${result.williamson_hall.cristallite_size_nm.toFixed(1)} nm`} color="secondary" />
+                  <Chip label={`ε = ${((result.williamson_hall.microstrain ?? 0) * 1000).toFixed(2)}×10⁻³`} color="warning" />
                 </>
               )}
             </Box>
@@ -174,7 +175,7 @@ function ElectroquimicaPanel() {
   const [tecnica, setTecnica] = useState('lsv')
   const [file, setFile] = useState<File | null>(null)
   const [area, setArea] = useState('1.0')
-  const [scanRates, setScanRates] = useState('5,10,20,50')
+  const [scanRates, setScanRates] = useState('10')
   const [result, setResult] = useState<ElectroResult | null>(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
@@ -185,7 +186,7 @@ function ElectroquimicaPanel() {
     try {
       let r: ElectroResult
       if (tecnica === 'lsv') r = await procesamientoService.processLSV(proyectoId, file, parseFloat(area))
-      else if (tecnica === 'cv') r = await procesamientoService.processCV(proyectoId, file, scanRates.split(',').map(Number))
+      else if (tecnica === 'cv') r = await procesamientoService.processCV(proyectoId, file, parseFloat(scanRates))
       else if (tecnica === 'eis') r = await procesamientoService.processEIS(proyectoId, file)
       else r = await procesamientoService.processTafel(proyectoId, file)
       setResult(r)
@@ -215,9 +216,9 @@ function ElectroquimicaPanel() {
             size="small" sx={{ width: 160 }} />
         )}
         {tecnica === 'cv' && (
-          <TextField label="Velocidades barrido (mV/s)" value={scanRates}
+          <TextField label="Velocidad de barrido (mV/s)" value={scanRates}
             onChange={e => setScanRates(e.target.value)} size="small" sx={{ width: 220 }}
-            helperText="Separadas por coma: 5,10,20,50" />
+            type="number" />
         )}
         <Button variant="contained" onClick={handle} disabled={!file || loading} startIcon={<ScienceIcon />}>
           {loading ? <CircularProgress size={20} /> : 'Analizar'}
@@ -230,13 +231,15 @@ function ElectroquimicaPanel() {
             <Typography variant="subtitle1" fontWeight="bold" gutterBottom>Resultados</Typography>
             <Box display="flex" gap={2} flexWrap="wrap" mb={2}>
               {Object.entries(result)
-                .filter(([k]) => k !== 'plot_base64' && typeof result[k] !== 'object')
+                .filter(([k]) => !k.endsWith('_base64') && typeof result[k] !== 'object')
                 .map(([k, v]) => (
                   <Chip key={k} label={`${k}: ${typeof v === 'number' ? Number(v).toFixed(3) : v}`}
                     color="primary" variant="outlined" />
                 ))}
             </Box>
-            {result.plot_base64 && <Base64Image b64={result.plot_base64} alt="Gráfica electroquímica" />}
+            {Object.keys(result).filter(k => k.endsWith('_base64')).map(k => (
+              <Base64Image key={k} b64={result[k]} alt="Gráfica electroquímica" />
+            ))}
           </CardContent>
         </Card>
       )}

@@ -1,8 +1,8 @@
 """
 Schemas de Hito e Indicador
 """
-from pydantic import BaseModel
-from typing import Optional, List
+from pydantic import BaseModel, Field
+from typing import List, Literal, Optional
 from datetime import date, datetime
 
 
@@ -11,11 +11,11 @@ class IndicadorHitoBase(BaseModel):
     descripcion_indicador: str
     cantidad_a_presentar: Optional[int] = None
     medio_verificacion: Optional[str] = None
-    porcentaje_avance_fisico: float = 0.0
-    porcentaje_medios_verificables: float = 0.0
-    porcentaje_indicador: float = 0.0
-    porcentaje_avance_hito: float = 0.0
-    porcentaje_avance_financiero: float = 0.0
+    porcentaje_avance_fisico: float = Field(0.0, ge=0, le=100)
+    porcentaje_medios_verificables: float = Field(0.0, ge=0, le=100)
+    porcentaje_indicador: float = Field(0.0, ge=0, le=100)
+    porcentaje_avance_hito: float = Field(0.0, ge=0, le=100)
+    porcentaje_avance_financiero: float = Field(0.0, ge=0, le=100)
     presupuesto_total: float = 0.0
 
 
@@ -38,10 +38,10 @@ class HitoBase(BaseModel):
     duracion_meses: Optional[int] = None
     fecha_inicio: Optional[date] = None
     fecha_fin: Optional[date] = None
-    porcentaje_avance_fisico: float = 0.0
-    porcentaje_avance_financiero: float = 0.0
-    porcentaje_avance_hito: float = 0.0
-    estado: str = "en_curso"
+    porcentaje_avance_fisico: float = Field(0.0, ge=0, le=100)
+    porcentaje_avance_financiero: float = Field(0.0, ge=0, le=100)
+    porcentaje_avance_hito: float = Field(0.0, ge=0, le=100)
+    estado: Literal["en_curso", "cerrado", "observado"] = "en_curso"
 
 
 class HitoCreate(HitoBase):
@@ -54,10 +54,10 @@ class HitoUpdate(BaseModel):
     duracion_meses: Optional[int] = None
     fecha_inicio: Optional[date] = None
     fecha_fin: Optional[date] = None
-    porcentaje_avance_fisico: Optional[float] = None
-    porcentaje_avance_financiero: Optional[float] = None
-    porcentaje_avance_hito: Optional[float] = None
-    estado: Optional[str] = None
+    porcentaje_avance_fisico: Optional[float] = Field(None, ge=0, le=100)
+    porcentaje_avance_financiero: Optional[float] = Field(None, ge=0, le=100)
+    porcentaje_avance_hito: Optional[float] = Field(None, ge=0, le=100)
+    estado: Optional[Literal["en_curso", "cerrado", "observado"]] = None
 
 
 class Hito(HitoBase):

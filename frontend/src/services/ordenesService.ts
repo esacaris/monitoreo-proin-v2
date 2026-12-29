@@ -84,6 +84,11 @@ const ordenesService = {
     return r.data
   },
 
+  async renovar(id: number): Promise<OrdenServicio> {
+    const r = await api.post(`/ordenes/${id}/renovar`)
+    return r.data
+  },
+
   async suspender(id: number): Promise<OrdenServicio> {
     const r = await api.put(`/ordenes/${id}/suspender`)
     return r.data

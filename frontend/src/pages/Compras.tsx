@@ -8,6 +8,7 @@ import {
 import { Add as AddIcon, ShoppingCart as CartIcon } from '@mui/icons-material'
 import { useAuth } from '../context/AuthContext'
 import api from '../services/api'
+import { mensajeError } from '../services/errores'
 
 interface SolicitudCompra {
   id: number
@@ -97,7 +98,7 @@ export default function Compras() {
       setForm({ descripcion: '', tipo: 'bien', costo_referencial: '', costo_total: '', clasificador: '', cantidad: '', unidad_medida: '', numero_oficio: '', observaciones: '', fecha_solicitud: today() })
       load()
     } catch {
-      setError('Error al crear la solicitud.')
+      setError('Error al crear la solicitud. Revise los campos.')
     } finally {
       setSaving(false)
     }
@@ -109,6 +110,19 @@ export default function Compras() {
       setDetailDialog(r.data)
     } catch {
       setDetailDialog(c)
+    }
+  }
+
+  const resolverEtapa = async (estado: 'aprobado' | 'rechazado') => {
+    if (!detailDialog) return
+    if (estado === 'rechazado' && !confirm('¿Rechazar el trámite? Quedará cerrado.')) return
+    try {
+      const r = await api.put(`/compras/${detailDialog.id}/etapa/${detailDialog.etapa_actual}`, { estado })
+      setDetailDialog(r.data)
+      load()
+    } catch (e) {
+      setDetailDialog(null)
+      setError(mensajeError(e))
     }
   }
 
@@ -295,6 +309,14 @@ export default function Compras() {
         </DialogContent>
         <DialogActions>
           <Button onClick={() => setDetailDialog(null)}>Cerrar</Button>
+          {canCreate && detailDialog?.estado === 'en_tramite' && (
+            <>
+              <Button color="error" onClick={() => resolverEtapa('rechazado')}>Rechazar trámite</Button>
+              <Button variant="contained" onClick={() => resolverEtapa('aprobado')}>
+                Aprobar etapa: {ETAPA_LABELS[detailDialog.etapa_actual]}
+              </Button>
+            </>
+          )}
         </DialogActions>
       </Dialog>
     </Box>

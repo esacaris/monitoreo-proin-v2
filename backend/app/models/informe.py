@@ -15,6 +15,8 @@ class InformeHito(Base):
     id = Column(Integer, primary_key=True, index=True)
     hito_id = Column(Integer, ForeignKey("hitos.id"), nullable=False)
 
+    autor_id = Column(Integer, ForeignKey("users.id"), nullable=True)
+
     # Información del informe
     numero_informe = Column(String)
     periodo_inicio = Column(Date)

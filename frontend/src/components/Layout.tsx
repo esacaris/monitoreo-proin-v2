@@ -3,7 +3,7 @@ import { Outlet, Link, useNavigate, useLocation } from 'react-router-dom'
 import {
   AppBar, Box, Button, CssBaseline, Drawer, IconButton,
   List, ListItem, ListItemButton, ListItemIcon, ListItemText,
-  Toolbar, Typography, Chip, Divider,
+  Toolbar, Typography, Chip, Divider, Select, MenuItem,
 } from '@mui/material'
 import {
   Menu as MenuIcon,
@@ -19,9 +19,11 @@ import {
   Article as ArticleIcon,
   Science as ScienceIcon,
   People as PeopleIcon,
+  Key as KeyIcon,
   Assignment as OrderIcon,
 } from '@mui/icons-material'
 import { useAuth } from '../context/AuthContext'
+import CambiarPassword from './CambiarPassword'
 
 const drawerWidth = 240
 
@@ -33,7 +35,7 @@ const ROLE_LABELS: Record<string, string> = {
 }
 
 const ROLE_COLORS: Record<string, 'primary' | 'secondary' | 'success' | 'warning'> = {
-  monitor: 'primary',
+  monitor: 'secondary',
   investigador_principal: 'secondary',
   asistente_administrativo: 'success',
   asistente_tecnico: 'warning',
@@ -41,7 +43,8 @@ const ROLE_COLORS: Record<string, 'primary' | 'secondary' | 'success' | 'warning
 
 export default function Layout() {
   const [mobileOpen, setMobileOpen] = useState(false)
-  const { user, logout, isMonitor, isIP, isAsistenteAdmin, isAsistenteTecnico } = useAuth()
+  const { user, logout, isMonitor, proyectos, proyectoId, elegirProyecto } = useAuth()
+  const [dlgClave, setDlgClave] = useState(false)
   const navigate = useNavigate()
   const location = useLocation()
 
@@ -134,6 +137,20 @@ export default function Layout() {
             <Typography variant="body2" sx={{ display: { xs: 'none', md: 'block' } }}>
               {user?.full_name || user?.username}
             </Typography>
+            {isMonitor && proyectos.length > 0 && (
+              <Select
+                value={proyectoId ?? ''}
+                onChange={e => elegirProyecto(Number(e.target.value))}
+                size="small"
+                aria-label="Proyecto activo"
+                sx={{ color: 'inherit', '.MuiOutlinedInput-notchedOutline': { borderColor: 'rgba(255,255,255,.6)' }, '.MuiSvgIcon-root': { color: 'inherit' }, maxWidth: 180 }}
+              >
+                {proyectos.map(p => <MenuItem key={p.id} value={p.id}>{p.codigo}</MenuItem>)}
+              </Select>
+            )}
+            <IconButton color="inherit" onClick={() => setDlgClave(true)} title="Cambiar contraseña">
+              <KeyIcon fontSize="small" />
+            </IconButton>
             <Button color="inherit" onClick={handleLogout} startIcon={<LogoutIcon />} size="small">
               Salir
             </Button>
@@ -176,8 +193,10 @@ export default function Layout() {
         }}
       >
         <Toolbar />
-        <Outlet />
+        {/* key: al cambiar de proyecto la página se vuelve a cargar desde cero */}
+        <Outlet key={proyectoId ?? 0} />
       </Box>
+      <CambiarPassword open={dlgClave} onClose={() => setDlgClave(false)} />
     </Box>
   )
 }

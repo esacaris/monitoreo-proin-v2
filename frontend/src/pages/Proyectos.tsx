@@ -7,6 +7,7 @@ import {
 import { Add as AddIcon, FolderOpen as FolderIcon } from '@mui/icons-material'
 import { useNavigate } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
+import FormDialog, { Campo } from '../components/FormDialog'
 import proyectoService, { Proyecto } from '../services/proyectoService'
 
 const ESTADO_LABELS: Record<string, string> = {
@@ -23,9 +24,21 @@ const ESTADO_COLORS: Record<string, 'success' | 'default' | 'warning' | 'info'> 
   formulacion: 'info',
 }
 
+const CAMPOS: Campo[] = [
+  { name: 'codigo', label: 'Código', required: true },
+  { name: 'titulo', label: 'Título', type: 'multiline', required: true },
+  { name: 'linea_investigacion', label: 'Línea de investigación' },
+  { name: 'facultad', label: 'Facultad' },
+  { name: 'laboratorio', label: 'Laboratorio' },
+  { name: 'objetivo_general', label: 'Objetivo general', type: 'multiline' },
+  { name: 'fecha_inicio', label: 'Fecha de inicio', type: 'date', required: true },
+  { name: 'fecha_fin', label: 'Fecha de fin', type: 'date', required: true },
+]
+
 export default function Proyectos() {
   const navigate = useNavigate()
-  const { isMonitor } = useAuth()
+  const { isMonitor, recargarProyectos } = useAuth()
+  const [nuevo, setNuevo] = useState(false)
   const [proyectos, setProyectos] = useState<Proyecto[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -42,11 +55,23 @@ export default function Proyectos() {
       <Box display="flex" justifyContent="space-between" alignItems="center" mb={3}>
         <Typography variant="h5" fontWeight="bold">Proyectos de Investigación</Typography>
         {isMonitor && (
-          <Button variant="contained" startIcon={<AddIcon />} onClick={() => navigate('/proyectos/nuevo')}>
+          <Button variant="contained" startIcon={<AddIcon />} onClick={() => setNuevo(true)}>
             Nuevo Proyecto
           </Button>
         )}
       </Box>
+
+      <FormDialog
+        open={nuevo}
+        title="Nuevo proyecto"
+        campos={CAMPOS}
+        onClose={() => setNuevo(false)}
+        onSubmit={async datos => {
+          await proyectoService.create(datos as any)
+          setProyectos(await proyectoService.getAll())
+          recargarProyectos()
+        }}
+      />
 
       {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
 

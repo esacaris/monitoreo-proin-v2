@@ -1,5 +1,5 @@
 from pydantic import BaseModel
-from typing import Optional
+from typing import Literal, Optional
 from datetime import date, time, datetime
 
 
@@ -9,7 +9,7 @@ class TareaDiariaCreate(BaseModel):
     fecha: date
     descripcion: str
     objetivo_relacionado: Optional[str] = None
-    prioridad: str = "media"
+    prioridad: Literal["alta", "media", "baja"] = "media"
     hora_limite: Optional[time] = None
 
 

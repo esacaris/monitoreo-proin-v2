@@ -1,7 +1,7 @@
 """
 Modelos de Compras y Servicios con Seguimiento por Oficinas
 """
-from sqlalchemy import Column, Integer, String, Text, Date, DateTime, ForeignKey, Float, Enum
+from sqlalchemy import Column, Integer, String, Text, Date, DateTime, ForeignKey, Float, Enum, Boolean
 from sqlalchemy.orm import relationship
 from sqlalchemy.sql import func
 import enum

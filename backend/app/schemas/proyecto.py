@@ -1,9 +1,11 @@
 """
 Schemas de Proyecto
 """
-from pydantic import BaseModel
+from pydantic import BaseModel, model_validator
 from typing import Optional, List
 from datetime import date, datetime
+
+from app.models.proyecto import EstadoProyecto
 
 
 class EquipoProyectoBase(BaseModel):
@@ -37,11 +39,17 @@ class ProyectoBase(BaseModel):
     justificacion: Optional[str] = None
     fecha_inicio: date
     fecha_fin: date
-    estado: str = "en_ejecucion"
+    estado: EstadoProyecto = EstadoProyecto.EN_EJECUCION
 
 
 class ProyectoCreate(ProyectoBase):
     equipo: Optional[List[EquipoProyectoCreate]] = []
+
+    @model_validator(mode="after")
+    def fechas_coherentes(self):
+        if self.fecha_fin <= self.fecha_inicio:
+            raise ValueError("La fecha de fin debe ser posterior al inicio")
+        return self
 
 
 class ProyectoUpdate(BaseModel):
@@ -53,7 +61,7 @@ class ProyectoUpdate(BaseModel):
     justificacion: Optional[str] = None
     fecha_inicio: Optional[date] = None
     fecha_fin: Optional[date] = None
-    estado: Optional[str] = None
+    estado: Optional[EstadoProyecto] = None
 
 
 class Proyecto(ProyectoBase):

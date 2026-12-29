@@ -7,7 +7,9 @@ from sqlalchemy.orm import Session
 from sqlalchemy import or_
 
 from app.core.security import get_current_active_user, get_current_monitor
+from app.core.permissions import GESTORES, exigir_proyecto, ids_de_proyectos
 from app.db.session import get_db
+from app.utils.archivos import nombre_seguro
 from app.models.user import User
 from app.models.proyecto import Proyecto, EquipoProyecto
 from app.schemas.proyecto import (
@@ -27,21 +29,26 @@ def list_proyectos(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_active_user)
 ):
-    """Listar proyectos (Monitor ve todos, Usuario solo los suyos)"""
-    if current_user.role == "monitor":
-        proyectos = db.query(Proyecto).offset(skip).limit(limit).all()
-    else:
-        # Obtener proyectos donde el usuario es miembro del equipo
-        proyectos = (
-            db.query(Proyecto)
-            .join(EquipoProyecto)
-            .filter(EquipoProyecto.usuario_id == current_user.id)
-            .offset(skip)
-            .limit(limit)
-            .all()
-        )
+    """Listar proyectos (Monitor ve todos, el resto solo los suyos)"""
+    q = db.query(Proyecto)
+    ids = ids_de_proyectos(current_user, db)
+    if ids is not None:
+        q = q.filter(Proyecto.id.in_(ids))
+    return q.order_by(Proyecto.codigo).offset(skip).limit(limit).all()
 
-    return proyectos
+
+@router.get("/search/")
+def search_proyectos(
+    q: str,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_active_user)
+):
+    """Buscar proyectos por código o título"""
+    query = db.query(Proyecto).filter(or_(Proyecto.codigo.ilike(f"%{q}%"), Proyecto.titulo.ilike(f"%{q}%")))
+    ids = ids_de_proyectos(current_user, db)
+    if ids is not None:
+        query = query.filter(Proyecto.id.in_(ids))
+    return query.limit(10).all()
 
 
 @router.get("/{proyecto_id}", response_model=ProyectoSchema)
@@ -50,40 +57,17 @@ def get_proyecto(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_active_user)
 ):
-    """Obtener un proyecto por ID"""
-    proyecto = db.query(Proyecto).filter(Proyecto.id == proyecto_id).first()
-    if not proyecto:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Proyecto no encontrado"
-        )
-
-    # Verificar permisos (Monitor ve todos, Usuario solo si es miembro del equipo)
-    if current_user.role != "monitor":
-        es_miembro = (
-            db.query(EquipoProyecto)
-            .filter(
-                EquipoProyecto.proyecto_id == proyecto_id,
-                EquipoProyecto.usuario_id == current_user.id
-            )
-            .first()
-        )
-        if not es_miembro:
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="No tiene permiso para ver este proyecto"
-            )
-
-    return proyecto
+    exigir_proyecto(proyecto_id, current_user, db)
+    return db.get(Proyecto, proyecto_id)
 
 
 @router.post("/", response_model=ProyectoSchema, status_code=status.HTTP_201_CREATED)
 def create_proyecto(
     proyecto_in: ProyectoCreate,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_active_user)
+    current_user: User = Depends(get_current_monitor)
 ):
-    """Crear nuevo proyecto"""
+    """Crear nuevo proyecto (solo Monitor)"""
     # Verificar que no exista un proyecto con el mismo código
     existing = db.query(Proyecto).filter(Proyecto.codigo == proyecto_in.codigo).first()
     if existing:
@@ -103,7 +87,8 @@ def create_proyecto(
         justificacion=proyecto_in.justificacion,
         fecha_inicio=proyecto_in.fecha_inicio,
         fecha_fin=proyecto_in.fecha_fin,
-        estado=proyecto_in.estado
+        estado=proyecto_in.estado,
+        nextcloud_carpeta=nombre_seguro(proyecto_in.codigo),
     )
     db.add(proyecto)
     db.flush()  # Para obtener el ID del proyecto
@@ -141,21 +126,7 @@ def update_proyecto(
             detail="Proyecto no encontrado"
         )
 
-    # Verificar permisos
-    if current_user.role != "monitor":
-        es_miembro = (
-            db.query(EquipoProyecto)
-            .filter(
-                EquipoProyecto.proyecto_id == proyecto_id,
-                EquipoProyecto.usuario_id == current_user.id
-            )
-            .first()
-        )
-        if not es_miembro:
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="No tiene permiso para editar este proyecto"
-            )
+    exigir_proyecto(proyecto_id, current_user, db, roles=GESTORES)
 
     # Actualizar campos
     update_data = proyecto_in.dict(exclude_unset=True)
@@ -194,63 +165,13 @@ def get_proyecto_resumen(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_active_user)
 ):
-    """Obtener resumen completo del proyecto (dashboard)"""
-    proyecto = db.query(Proyecto).filter(Proyecto.id == proyecto_id).first()
-    if not proyecto:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Proyecto no encontrado"
-        )
-
-    # Verificar permisos
-    if current_user.role != "monitor":
-        es_miembro = (
-            db.query(EquipoProyecto)
-            .filter(
-                EquipoProyecto.proyecto_id == proyecto_id,
-                EquipoProyecto.usuario_id == current_user.id
-            )
-            .first()
-        )
-        if not es_miembro:
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="No tiene permiso para ver este proyecto"
-            )
-
-    # Calcular resumen
-    # TODO: Agregar cálculos de avance, presupuesto, etc.
-    resumen = {
-        "proyecto": proyecto,
+    """Conteos del proyecto para su ficha"""
+    exigir_proyecto(proyecto_id, current_user, db)
+    proyecto = db.get(Proyecto, proyecto_id)
+    return {
         "total_hitos": len(proyecto.hitos),
         "total_actividades": len(proyecto.actividades),
         "total_gastos": len(proyecto.gastos),
         "total_compras": len(proyecto.solicitudes_compra),
         "total_documentos": len(proyecto.documentos),
     }
-
-    return resumen
-
-
-@router.get("/search/")
-def search_proyectos(
-    q: str,
-    db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_active_user)
-):
-    """Buscar proyectos por código o título"""
-    query = db.query(Proyecto).filter(
-        or_(
-            Proyecto.codigo.ilike(f"%{q}%"),
-            Proyecto.titulo.ilike(f"%{q}%")
-        )
-    )
-
-    # Filtrar por permisos
-    if current_user.role != "monitor":
-        query = query.join(EquipoProyecto).filter(
-            EquipoProyecto.usuario_id == current_user.id
-        )
-
-    proyectos = query.limit(10).all()
-    return proyectos

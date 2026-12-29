@@ -2,28 +2,27 @@ import api from './api'
 
 export interface UVVisResult {
   bandgap_ev: number
-  transition_type: string
+  transition: string
   r_squared: number
   tauc_plot_base64: string
-  mensaje?: string
 }
 
 export interface XRDResult {
-  num_peaks: number
-  peaks: Array<{ two_theta: number; intensity: number; fwhm?: number }>
-  scherrer_nm?: number
+  n_peaks: number
+  scherrer_nm?: number | null
   williamson_hall?: {
-    crystallite_size_nm: number
-    microstrain: number
-    r_squared: number
+    cristallite_size_nm?: number
+    microstrain?: number
+    wh_plot_base64?: string
+    error?: string
   }
   xrd_plot_base64: string
   xy_file_base64?: string
+  nextcloud_path?: string
 }
 
 export interface ElectroResult {
   [key: string]: any
-  plot_base64?: string
 }
 
 const procesamientoService = {
@@ -35,7 +34,7 @@ const procesamientoService = {
     const fd = new FormData()
     fd.append('proyecto_id', String(proyectoId))
     fd.append('file', file)
-    fd.append('transition_type', transitionType)
+    fd.append('transition', transitionType)
     const r = await api.post('/procesamiento/uv-vis/bandgap', fd, {
       headers: { 'Content-Type': 'multipart/form-data' },
     })
@@ -51,8 +50,8 @@ const procesamientoService = {
     const fd = new FormData()
     fd.append('proyecto_id', String(proyectoId))
     fd.append('file', file)
-    fd.append('wavelength', String(wavelength))
-    fd.append('williamson_hall', String(doWH))
+    fd.append('wavelength_nm', String(wavelength))
+    fd.append('do_williamson_hall', String(doWH))
     const r = await api.post('/procesamiento/xrd/convertir', fd, {
       headers: { 'Content-Type': 'multipart/form-data' },
     })
@@ -63,18 +62,18 @@ const procesamientoService = {
     const fd = new FormData()
     fd.append('proyecto_id', String(proyectoId))
     fd.append('file', file)
-    fd.append('area_electrodo', String(areaEletrodo))
+    fd.append('area_cm2', String(areaEletrodo))
     const r = await api.post('/procesamiento/electroquimica/lsv', fd, {
       headers: { 'Content-Type': 'multipart/form-data' },
     })
     return r.data
   },
 
-  async processCV(proyectoId: number, file: File, scanRates: number[]): Promise<ElectroResult> {
+  async processCV(proyectoId: number, file: File, scanRate: number): Promise<ElectroResult> {
     const fd = new FormData()
     fd.append('proyecto_id', String(proyectoId))
     fd.append('file', file)
-    fd.append('scan_rates', scanRates.join(','))
+    fd.append('scan_rate_mV_s', String(scanRate))
     const r = await api.post('/procesamiento/electroquimica/cv', fd, {
       headers: { 'Content-Type': 'multipart/form-data' },
     })

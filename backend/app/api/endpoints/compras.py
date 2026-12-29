@@ -1,21 +1,16 @@
 """Endpoints de Compras y Servicios"""
+from datetime import date
 from typing import List
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 from app.core.security import get_current_active_user
+from app.core.permissions import ADMINISTRATIVOS, exigir_proyecto, obtener_o_404
 from app.db.session import get_db
 from app.models.user import User
-from app.models.proyecto import EquipoProyecto
-from app.models.compra import SolicitudCompra, SeguimientoCompra, OficinaFlujo, EstadoEtapa
+from app.models.compra import SolicitudCompra, SeguimientoCompra
 from app.schemas.compra import SolicitudCompraCreate, SolicitudCompra as SolCompraSchema, ActualizarEtapa
 
 router = APIRouter()
-
-def check_access(proyecto_id: int, user: User, db: Session):
-    if user.role != "monitor" and not db.query(EquipoProyecto).filter(
-        EquipoProyecto.proyecto_id == proyecto_id, EquipoProyecto.usuario_id == user.id
-    ).first():
-        raise HTTPException(403)
 
 FLUJO_BIENES = [
     "emision_oficio", "igi", "vicerrectorado", "dga", "abastecimiento",
@@ -31,42 +26,39 @@ FLUJO_SERVICIOS = [
 
 @router.get("/proyecto/{proyecto_id}", response_model=List[SolCompraSchema])
 def list_compras(proyecto_id: int, db: Session = Depends(get_db), current_user: User = Depends(get_current_active_user)):
-    check_access(proyecto_id, current_user, db)
-    return db.query(SolicitudCompra).filter(SolicitudCompra.proyecto_id == proyecto_id).all()
+    exigir_proyecto(proyecto_id, current_user, db)
+    return db.query(SolicitudCompra).filter(SolicitudCompra.proyecto_id == proyecto_id).order_by(SolicitudCompra.id.desc()).all()
+
 
 @router.get("/{solicitud_id}", response_model=SolCompraSchema)
 def get_compra(solicitud_id: int, db: Session = Depends(get_db), current_user: User = Depends(get_current_active_user)):
-    sol = db.query(SolicitudCompra).filter(SolicitudCompra.id == solicitud_id).first()
-    if not sol:
-        raise HTTPException(404)
-    check_access(sol.proyecto_id, current_user, db)
+    sol = obtener_o_404(db, SolicitudCompra, solicitud_id, "Solicitud")
+    exigir_proyecto(sol.proyecto_id, current_user, db)
     return sol
+
 
 @router.post("/", response_model=SolCompraSchema, status_code=201)
 def create_solicitud(sol_in: SolicitudCompraCreate, db: Session = Depends(get_db), current_user: User = Depends(get_current_active_user)):
-    check_access(sol_in.proyecto_id, current_user, db)
-
-    sol = SolicitudCompra(**sol_in.dict())
-    sol.etapa_actual = "emision_oficio"
+    exigir_proyecto(sol_in.proyecto_id, current_user, db, roles=ADMINISTRATIVOS)
+    data = sol_in.dict()
+    data.update(etapa_actual="emision_oficio", estado="en_tramite")
+    sol = SolicitudCompra(**data)
     db.add(sol)
     db.flush()
 
-    # Crear seguimientos según el tipo
-    flujo = FLUJO_BIENES if sol.tipo == "bien" else FLUJO_SERVICIOS
+    flujo = FLUJO_BIENES if sol_in.tipo == "bien" else FLUJO_SERVICIOS
     for i, oficina in enumerate(flujo, 1):
-        seg = SeguimientoCompra(
-            solicitud_id=sol.id,
-            oficina=oficina,
-            orden=i,
-            estado="pendiente" if i > 1 else "en_revision"
-        )
-        db.add(seg)
-
+        db.add(SeguimientoCompra(
+            solicitud_id=sol.id, oficina=oficina, orden=i,
+            estado="en_revision" if i == 1 else "pendiente",
+            fecha_ingreso=date.today() if i == 1 else None,
+        ))
     db.commit()
     db.refresh(sol)
     return sol
 
-@router.put("/{solicitud_id}/etapa/{oficina}")
+
+@router.put("/{solicitud_id}/etapa/{oficina}", response_model=SolCompraSchema)
 def actualizar_etapa(
     solicitud_id: int,
     oficina: str,
@@ -74,40 +66,35 @@ def actualizar_etapa(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_active_user)
 ):
-    """Actualizar estado de una etapa del flujo"""
-    sol = db.query(SolicitudCompra).filter(SolicitudCompra.id == solicitud_id).first()
-    if not sol:
-        raise HTTPException(404)
-    check_access(sol.proyecto_id, current_user, db)
+    """Aprobar o rechazar la etapa actual del trámite."""
+    sol = obtener_o_404(db, SolicitudCompra, solicitud_id, "Solicitud")
+    exigir_proyecto(sol.proyecto_id, current_user, db, roles=ADMINISTRATIVOS)
+    if oficina != sol.etapa_actual:
+        raise HTTPException(400, detail="Solo se puede actualizar la etapa actual")
+    if sol.estado in ("completada", "rechazada", "cancelada"):
+        raise HTTPException(400, detail="El trámite ya está cerrado")
 
-    seg = db.query(SeguimientoCompra).filter(
-        SeguimientoCompra.solicitud_id == solicitud_id,
-        SeguimientoCompra.oficina == oficina
-    ).first()
-
+    seg = next((x for x in sol.seguimientos if x.oficina.value == oficina), None)
     if not seg:
         raise HTTPException(404, detail="Etapa no encontrada")
+    for campo, valor in etapa_data.dict(exclude_unset=True).items():
+        setattr(seg, campo, valor)
 
-    seg.estado = etapa_data.estado
-    seg.responsable = etapa_data.responsable
-    seg.observaciones = etapa_data.observaciones
-    seg.documentos_generados = etapa_data.documentos_generados
-
-    # Si se aprueba, pasar a siguiente etapa
     if etapa_data.estado == "aprobado":
-        from datetime import date
-        seg.fecha_salida = date.today()
-
-        # Activar siguiente etapa
-        siguiente = db.query(SeguimientoCompra).filter(
-            SeguimientoCompra.solicitud_id == solicitud_id,
-            SeguimientoCompra.orden == seg.orden + 1
-        ).first()
-
+        hoy = date.today()
+        seg.fecha_salida = hoy
+        seg.dias_transcurridos = (hoy - seg.fecha_ingreso).days if seg.fecha_ingreso else None
+        siguiente = next((x for x in sol.seguimientos if x.orden == seg.orden + 1), None)
         if siguiente:
             siguiente.estado = "en_revision"
-            siguiente.fecha_ingreso = date.today()
-            sol.etapa_actual = siguiente.oficina
+            siguiente.fecha_ingreso = hoy
+            sol.etapa_actual = siguiente.oficina.value
+        else:
+            sol.estado = "completada"
+            sol.fecha_conformidad = hoy
+    elif etapa_data.estado == "rechazado":
+        sol.estado = "rechazada"
 
     db.commit()
-    return {"message": "Etapa actualizada"}
+    db.refresh(sol)
+    return sol

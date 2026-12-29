@@ -1,6 +1,8 @@
 """
 Endpoints de Autenticación
 """
+import time
+from collections import defaultdict
 from datetime import timedelta
 from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordRequestForm
@@ -15,43 +17,14 @@ from app.core.security import (
 )
 from app.db.session import get_db
 from app.models.user import User
-from app.schemas.user import UserCreate, User as UserSchema, Token
+from app.schemas.user import User as UserSchema, Token, CambioPassword
 
 router = APIRouter()
 
 
-@router.post("/register", response_model=UserSchema, status_code=status.HTTP_201_CREATED)
-def register(user_in: UserCreate, db: Session = Depends(get_db)):
-    """Registrar nuevo usuario"""
-    # Verificar si el email ya existe
-    user = db.query(User).filter(User.email == user_in.email).first()
-    if user:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="El email ya está registrado"
-        )
-
-    # Verificar si el username ya existe
-    user = db.query(User).filter(User.username == user_in.username).first()
-    if user:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="El nombre de usuario ya está registrado"
-        )
-
-    # Crear nuevo usuario
-    user = User(
-        email=user_in.email,
-        username=user_in.username,
-        full_name=user_in.full_name,
-        hashed_password=get_password_hash(user_in.password),
-        role=user_in.role
-    )
-    db.add(user)
-    db.commit()
-    db.refresh(user)
-
-    return user
+# No existe registro público: las cuentas las crea un Monitor en /usuarios.
+_INTENTOS: dict = defaultdict(list)
+MAX_INTENTOS, VENTANA_SEG = 8, 300
 
 
 @router.post("/login", response_model=Token)
@@ -60,9 +33,16 @@ def login(
     db: Session = Depends(get_db)
 ):
     """Login de usuario"""
+    ahora = time.monotonic()
+    clave = form_data.username.lower()
+    _INTENTOS[clave] = [t for t in _INTENTOS[clave] if ahora - t < VENTANA_SEG]
+    if len(_INTENTOS[clave]) >= MAX_INTENTOS:
+        raise HTTPException(status_code=429, detail="Demasiados intentos. Espere unos minutos.")
+
     # Buscar usuario por username
     user = db.query(User).filter(User.username == form_data.username).first()
     if not user or not verify_password(form_data.password, user.hashed_password):
+        _INTENTOS[clave].append(ahora)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Credenciales incorrectas",
@@ -74,6 +54,8 @@ def login(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Usuario inactivo"
         )
+
+    _INTENTOS.pop(clave, None)
 
     # Crear token de acceso
     access_token_expires = timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES)
@@ -96,15 +78,13 @@ def get_current_user_info(current_user: User = Depends(get_current_active_user))
     return current_user
 
 
-@router.get("/test-db")
-def test_database(db: Session = Depends(get_db)):
-    """Test de conexión a base de datos"""
-    try:
-        # Simple query to test connection
-        db.execute("SELECT 1")
-        return {"status": "ok", "message": "Conexión a base de datos exitosa"}
-    except Exception as e:
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Error de conexión a base de datos: {str(e)}"
-        )
+@router.post("/cambiar-password", status_code=status.HTTP_204_NO_CONTENT)
+def cambiar_password(
+    data: CambioPassword,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_active_user),
+):
+    if not verify_password(data.actual, current_user.hashed_password):
+        raise HTTPException(status_code=400, detail="La contraseña actual no es correcta")
+    current_user.hashed_password = get_password_hash(data.nueva)
+    db.commit()

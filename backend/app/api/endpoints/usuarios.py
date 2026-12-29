@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
 from app.core.security import get_current_active_user, get_current_monitor, get_password_hash
+from app.core.permissions import exigir_proyecto
 from app.db.session import get_db
 from app.models.user import User, UserRole
 from app.schemas.user import UserCreate, User as UserSchema, UserUpdate
@@ -28,13 +29,9 @@ def list_users_by_proyecto(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_active_user),
 ):
-    """Listar usuarios de un proyecto."""
-    if current_user.role == UserRole.MONITOR:
-        return db.query(User).filter(User.proyecto_id == proyecto_id).all()
-    # IP puede ver su propio equipo
-    if current_user.role == UserRole.INVESTIGADOR_PRINCIPAL and current_user.proyecto_id == proyecto_id:
-        return db.query(User).filter(User.proyecto_id == proyecto_id).all()
-    raise HTTPException(status_code=403, detail="Sin permiso")
+    """Equipo del proyecto (lo necesita quien asigna tareas y órdenes)."""
+    exigir_proyecto(proyecto_id, current_user, db)
+    return db.query(User).filter(User.proyecto_id == proyecto_id, User.is_active.is_(True)).order_by(User.username).all()
 
 
 @router.post("/", response_model=UserSchema, status_code=201)
@@ -79,6 +76,8 @@ def update_user(
         raise HTTPException(404, detail="Usuario no encontrado")
 
     data = user_in.model_dump(exclude_unset=True)
+    if user.id == current_user.id and (data.get("is_active") is False or data.get("role", user.role) != user.role):
+        raise HTTPException(400, detail="No puede desactivar ni cambiar el rol de su propia cuenta")
     if "password" in data:
         data["hashed_password"] = get_password_hash(data.pop("password"))
 
@@ -100,5 +99,7 @@ def delete_user(
     user = db.query(User).filter(User.id == user_id).first()
     if not user:
         raise HTTPException(404, detail="Usuario no encontrado")
+    if user.id == current_user.id:
+        raise HTTPException(400, detail="No puede desactivar su propia cuenta")
     user.is_active = False
     db.commit()

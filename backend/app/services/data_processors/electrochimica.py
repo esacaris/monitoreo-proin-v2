@@ -96,7 +96,7 @@ def process_lsv(file_content: bytes, area_cm2: float = 1.0,
         return {"error": f"Error procesando LSV: {str(e)}"}
 
 
-def process_cv(file_content: bytes, area_cm2: float = 1.0) -> Dict[str, Any]:
+def process_cv(file_content: bytes, area_cm2: float = 1.0, scan_rate_mV_s: float = 10.0) -> Dict[str, Any]:
     """
     Procesar CV (Cyclic Voltammetry) y calcular ECSA/Cdl.
     Columnas: potential(V), current(A)
@@ -121,8 +121,7 @@ def process_cv(file_content: bytes, area_cm2: float = 1.0) -> Dict[str, Any]:
         j_anodic_mid = np.interp(v_mid, V[:n], J_anodic) if len(V[:n]) > 0 else 0
         j_cathodic_mid = np.interp(v_mid, V[n:], J_cathodic) if len(V[n:]) > 0 else 0
 
-        # Cdl (scan rate typical 10 mV/s assumed)
-        scan_rate = 0.01  # V/s asumido
+        scan_rate = scan_rate_mV_s / 1000  # V/s
         Cdl = abs(j_anodic_mid - j_cathodic_mid) / (2 * scan_rate) / 1000  # F/cm²
 
         fig, ax = plt.subplots(figsize=(8, 5))

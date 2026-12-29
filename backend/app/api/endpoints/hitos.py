@@ -7,23 +7,13 @@ from sqlalchemy.orm import Session
 
 from app.core.security import get_current_active_user
 from app.db.session import get_db
+from app.core.permissions import GESTORES, ADMINISTRATIVOS, exigir_proyecto
 from app.models.user import User
-from app.models.proyecto import Proyecto, EquipoProyecto
+from app.models.proyecto import Proyecto
 from app.models.hito import Hito, IndicadorHito
 from app.schemas.hito import HitoCreate, HitoUpdate, Hito as HitoSchema
 
 router = APIRouter()
-
-
-def check_proyecto_access(proyecto_id: int, user: User, db: Session):
-    """Verificar acceso al proyecto"""
-    if user.role != "monitor":
-        es_miembro = db.query(EquipoProyecto).filter(
-            EquipoProyecto.proyecto_id == proyecto_id,
-            EquipoProyecto.usuario_id == user.id
-        ).first()
-        if not es_miembro:
-            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Sin permiso")
 
 
 @router.get("/proyecto/{proyecto_id}", response_model=List[HitoSchema])
@@ -33,7 +23,7 @@ def list_hitos_proyecto(
     current_user: User = Depends(get_current_active_user)
 ):
     """Listar hitos de un proyecto"""
-    check_proyecto_access(proyecto_id, current_user, db)
+    exigir_proyecto(proyecto_id, current_user, db)
     hitos = db.query(Hito).filter(Hito.proyecto_id == proyecto_id).all()
     return hitos
 
@@ -49,7 +39,7 @@ def get_hito(
     if not hito:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Hito no encontrado")
 
-    check_proyecto_access(hito.proyecto_id, current_user, db)
+    exigir_proyecto(hito.proyecto_id, current_user, db)
     return hito
 
 
@@ -60,7 +50,7 @@ def create_hito(
     current_user: User = Depends(get_current_active_user)
 ):
     """Crear nuevo hito"""
-    check_proyecto_access(hito_in.proyecto_id, current_user, db)
+    exigir_proyecto(hito_in.proyecto_id, current_user, db, roles=GESTORES)
 
     hito = Hito(
         proyecto_id=hito_in.proyecto_id,
@@ -99,7 +89,7 @@ def update_hito(
     if not hito:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Hito no encontrado")
 
-    check_proyecto_access(hito.proyecto_id, current_user, db)
+    exigir_proyecto(hito.proyecto_id, current_user, db, roles=GESTORES)
 
     update_data = hito_in.dict(exclude_unset=True)
     for field, value in update_data.items():
@@ -121,7 +111,7 @@ def delete_hito(
     if not hito:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Hito no encontrado")
 
-    check_proyecto_access(hito.proyecto_id, current_user, db)
+    exigir_proyecto(hito.proyecto_id, current_user, db, roles=GESTORES)
 
     db.delete(hito)
     db.commit()

@@ -1,32 +1,34 @@
 """
 Schemas de Usuario - GIMAECC
 """
-from pydantic import BaseModel, EmailStr
+from pydantic import BaseModel, EmailStr, Field
 from typing import Optional
 from datetime import datetime
+
+from app.models.user import UserRole
 
 
 class UserBase(BaseModel):
     email: EmailStr
     username: str
     full_name: Optional[str] = None
-    role: str = "asistente_tecnico"
+    role: UserRole = UserRole.ASISTENTE_TECNICO
     proyecto_id: Optional[int] = None
     nextcloud_username: Optional[str] = None
     carpeta_tecnica: Optional[str] = None
 
 
 class UserCreate(UserBase):
-    password: str
+    password: str = Field(min_length=8)
     nextcloud_password: Optional[str] = None
 
 
 class UserUpdate(BaseModel):
     email: Optional[EmailStr] = None
     full_name: Optional[str] = None
-    password: Optional[str] = None
+    password: Optional[str] = Field(None, min_length=8)
     is_active: Optional[bool] = None
-    role: Optional[str] = None
+    role: Optional[UserRole] = None
     proyecto_id: Optional[int] = None
     nextcloud_username: Optional[str] = None
     nextcloud_password: Optional[str] = None
@@ -58,3 +60,8 @@ class Token(BaseModel):
 
 class TokenData(BaseModel):
     user_id: Optional[int] = None
+
+
+class CambioPassword(BaseModel):
+    actual: str
+    nueva: str = Field(min_length=8, max_length=72)

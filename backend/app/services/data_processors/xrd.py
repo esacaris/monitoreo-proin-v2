@@ -198,7 +198,8 @@ def generate_xrd_plot(two_theta: np.ndarray, intensity: np.ndarray,
 
 
 def process_xrd(file_content: bytes, filename: str,
-                do_williamson_hall: bool = False) -> Dict[str, Any]:
+                do_williamson_hall: bool = False,
+                wavelength_nm: float = 0.154056) -> Dict[str, Any]:
     """Procesar archivo XRD (XRDML o XY)."""
     try:
         ext = filename.lower().rsplit('.', 1)[-1]
@@ -208,7 +209,9 @@ def process_xrd(file_content: bytes, filename: str,
         else:
             two_theta, intensity = parse_xy(file_content)
 
+        wavelength = wavelength_nm * 10  # Å
         peaks = find_peaks(two_theta, intensity)
+        scherrer_a = scherrer_fwhm(two_theta, intensity, peaks[0]["two_theta"], wavelength) if peaks else 0.0
         plot_b64 = generate_xrd_plot(two_theta, intensity, peaks)
 
         # Generar contenido XY para descarga
@@ -222,13 +225,14 @@ def process_xrd(file_content: bytes, filename: str,
             "max_intensity": round(float(intensity.max()), 1),
             "peaks": peaks[:15],
             "n_peaks": len(peaks),
+            "scherrer_nm": round(scherrer_a / 10, 2) if scherrer_a > 0 else None,
             "xrd_plot_base64": plot_b64,
             "xy_file_base64": xy_b64,
             "xy_filename": filename.rsplit('.', 1)[0] + '.xy',
         }
 
         if do_williamson_hall and len(peaks) >= 3:
-            wh = williamson_hall(peaks, (two_theta, intensity))
+            wh = williamson_hall(peaks, (two_theta, intensity), wavelength)
             result["williamson_hall"] = wh
 
         return result

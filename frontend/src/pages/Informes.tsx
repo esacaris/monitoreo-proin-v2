@@ -26,6 +26,7 @@ interface InformeHito {
   problemas_admin_fin?: string
   observaciones_supervision?: string
   estado: string
+  autor_id?: number
   fecha_envio?: string
   created_at: string
 }
@@ -47,7 +48,7 @@ interface AvanceTrimestral {
 
 interface Hito {
   id: number
-  numero: number
+  numero_hito: number
   descripcion: string
   estado: string
 }
@@ -61,7 +62,8 @@ const ESTADO_COLOR: Record<string, 'default' | 'warning' | 'success' | 'error'> 
 const NIVEL_OPTS = ['proposito', 'componente', 'actividad']
 
 export default function Informes() {
-  const { isMonitor, isIP, isAsistenteAdmin, isAsistenteTecnico, proyectoId } = useAuth()
+  const { user, isMonitor, isIP, isAsistenteAdmin, isAsistenteTecnico, proyectoId } = useAuth()
+  const [corrigiendo, setCorrigiendo] = useState<number | null>(null)
   const canApprove = isMonitor || isIP
   const canSubmit = isAsistenteAdmin || isAsistenteTecnico || isMonitor || isIP
   const [tab, setTab] = useState(0) // 0=hito, 1=trimestral
@@ -118,8 +120,13 @@ export default function Informes() {
   }, [tab, pid])
 
   const handleApprove = async (inf: InformeHito, nuevo: 'aprobado' | 'observado') => {
+    let observaciones: string | undefined
+    if (nuevo === 'observado') {
+      observaciones = prompt('Indique qué debe corregirse:') ?? undefined
+      if (!observaciones) return
+    }
     try {
-      await api.put(`/informes/hito/${inf.id}`, { estado: nuevo })
+      await api.put(`/informes/hito/${inf.id}`, { estado: nuevo, observaciones_supervision: observaciones })
       setSuccess(`Informe ${nuevo === 'aprobado' ? 'aprobado' : 'marcado con observaciones'}.`)
       loadHitoInformes()
     } catch {
@@ -131,7 +138,11 @@ export default function Informes() {
     if (!selectedHito) return
     setSaving(true)
     try {
-      await api.post('/informes/hito', { ...hitoForm, hito_id: selectedHito })
+      const { observaciones_supervision, ...datos } = hitoForm
+      const limpio = Object.fromEntries(Object.entries(datos).filter(([, v]) => v !== ''))
+      if (corrigiendo) await api.put(`/informes/hito/${corrigiendo}`, limpio)
+      else await api.post('/informes/hito', { ...limpio, hito_id: selectedHito })
+      setCorrigiendo(null)
       setSuccess('Informe enviado correctamente.')
       setCreateHitoDialog(false)
       setHitoForm({
@@ -178,7 +189,12 @@ export default function Informes() {
           <Button
             variant="contained"
             startIcon={<AddIcon />}
-            onClick={() => tab === 0 ? setCreateHitoDialog(true) : setCreateTrimDialog(true)}
+            onClick={() => {
+              if (tab === 1) return setCreateTrimDialog(true)
+              setCorrigiendo(null)
+              setHitoForm(f => Object.fromEntries(Object.keys(f).map(k => [k, ''])) as typeof f)
+              setCreateHitoDialog(true)
+            }}
           >
             {tab === 0 ? 'Nuevo Informe de Hito' : 'Registrar Avance Trimestral'}
           </Button>
@@ -228,7 +244,7 @@ export default function Informes() {
                             ? `${new Date(inf.periodo_inicio).toLocaleDateString('es-PE')} — ${new Date(inf.periodo_fin).toLocaleDateString('es-PE')}`
                             : '—'}
                         </TableCell>
-                        <TableCell>{hito ? `Hito ${hito.numero}: ${hito.descripcion}` : `Hito #${inf.hito_id}`}</TableCell>
+                        <TableCell>{hito ? `Hito ${hito.numero_hito}: ${hito.descripcion}` : `Hito #${inf.hito_id}`}</TableCell>
                         <TableCell>{inf.fecha_envio ? new Date(inf.fecha_envio).toLocaleDateString('es-PE') : '—'}</TableCell>
                         <TableCell>
                           <Chip
@@ -241,6 +257,14 @@ export default function Informes() {
                           <Tooltip title="Ver detalle">
                             <IconButton size="small" onClick={() => setViewDialog(inf)}><ViewIcon fontSize="small" /></IconButton>
                           </Tooltip>
+                          {inf.estado === 'observado' && inf.autor_id === user?.id && (
+                            <Button size="small" onClick={() => {
+                              setCorrigiendo(inf.id)
+                              setSelectedHito(inf.hito_id)
+                              setHitoForm(f => Object.fromEntries(Object.keys(f).map(k => [k, (inf as any)[k] ?? ''])) as typeof f)
+                              setCreateHitoDialog(true)
+                            }}>Corregir</Button>
+                          )}
                           {canApprove && inf.estado === 'en_revision' && (
                             <>
                               <Tooltip title="Aprobar">
@@ -325,7 +349,7 @@ export default function Informes() {
                 <InputLabel>Hito</InputLabel>
                 <Select value={selectedHito} onChange={e => setSelectedHito(e.target.value as number)} label="Hito">
                   {hitos.map(h => (
-                    <MenuItem key={h.id} value={h.id}>Hito {h.numero}: {h.descripcion}</MenuItem>
+                    <MenuItem key={h.id} value={h.id}>Hito {h.numero_hito}: {h.descripcion}</MenuItem>
                   ))}
                 </Select>
               </FormControl>
@@ -366,11 +390,6 @@ export default function Informes() {
               <TextField fullWidth multiline rows={2} size="small" label="Problemas Administrativos/Financieros"
                 value={hitoForm.problemas_admin_fin}
                 onChange={e => setHitoForm(f => ({ ...f, problemas_admin_fin: e.target.value }))} />
-            </Grid>
-            <Grid item xs={12}>
-              <TextField fullWidth multiline rows={2} size="small" label="Observaciones de Supervisión"
-                value={hitoForm.observaciones_supervision}
-                onChange={e => setHitoForm(f => ({ ...f, observaciones_supervision: e.target.value }))} />
             </Grid>
             <Grid item xs={12} sm={6}>
               <TextField fullWidth size="small" label="Fecha de Envío" type="date" InputLabelProps={{ shrink: true }}

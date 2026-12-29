@@ -2,12 +2,15 @@
 Endpoints Nextcloud - Explorador de archivos GIMAECC
 """
 from typing import Optional
+from urllib.parse import quote
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Query
 from fastapi.responses import Response
 from sqlalchemy.orm import Session
 
 from app.core.security import get_current_active_user
+from app.core.permissions import exigir_proyecto
 from app.db.session import get_db
+from app.utils.archivos import leer_con_limite, nombre_seguro
 from app.models.user import User, UserRole
 from app.models.proyecto import Proyecto
 
@@ -41,6 +44,7 @@ def estructura_proyecto(
     current_user: User = Depends(get_current_active_user),
 ):
     """Obtener estructura de carpetas del proyecto en Nextcloud."""
+    exigir_proyecto(proyecto_id, current_user, db)
     proyecto = db.query(Proyecto).filter(Proyecto.id == proyecto_id).first()
     if not proyecto:
         raise HTTPException(404, detail="Proyecto no encontrado")
@@ -68,6 +72,7 @@ def listar_en_proyecto(
     current_user: User = Depends(get_current_active_user),
 ):
     """Listar archivos en una subcarpeta del proyecto."""
+    exigir_proyecto(proyecto_id, current_user, db)
     proyecto = db.query(Proyecto).filter(Proyecto.id == proyecto_id).first()
     if not proyecto or not proyecto.nextcloud_carpeta:
         raise HTTPException(404, detail="Proyecto o carpeta no encontrada")
@@ -91,14 +96,15 @@ async def subir_archivo(
     username, password = _get_nc_creds(current_user, db)
     from app.services import nextcloud_client as nc
 
-    content = await file.read()
-    remote_path = f"{path}/{file.filename}".replace('//', '/')
+    content = await leer_con_limite(file)
+    nombre = nombre_seguro(file.filename)
+    remote_path = f"{path}/{nombre}".replace("//", "/")
     success = nc.upload_file(remote_path, content, username, password)
 
     if not success:
         raise HTTPException(500, detail="Error al subir archivo a Nextcloud")
 
-    return {"ok": True, "path": remote_path, "filename": file.filename}
+    return {"ok": True, "path": remote_path, "filename": nombre}
 
 
 @router.get("/descargar")
@@ -115,11 +121,11 @@ def descargar_archivo(
     if content is None:
         raise HTTPException(404, detail="Archivo no encontrado en Nextcloud")
 
-    filename = path.rsplit('/', 1)[-1]
+    filename = quote(nombre_seguro(path.rsplit('/', 1)[-1]))
     return Response(
         content=content,
         media_type="application/octet-stream",
-        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+        headers={"Content-Disposition": f"attachment; filename*=UTF-8''{filename}"},
     )
 
 
@@ -134,5 +140,6 @@ def eliminar_archivo(
         raise HTTPException(403, detail="Sin permiso para eliminar archivos")
     username, password = _get_nc_creds(current_user, db)
     from app.services import nextcloud_client as nc
-    nc.delete_file(path, username, password)
+    if not nc.delete_file(path, username, password):
+        raise HTTPException(502, detail="Nextcloud no pudo eliminar el elemento")
     return {"ok": True}

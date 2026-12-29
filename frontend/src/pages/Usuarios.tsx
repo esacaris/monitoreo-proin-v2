@@ -9,6 +9,7 @@ import { Add as AddIcon, Edit as EditIcon, Delete as DeleteIcon } from '@mui/ico
 import usuariosService from '../services/usuariosService'
 import { User, RegisterData } from '../services/authService'
 import api from '../services/api'
+import { mensajeError } from '../services/errores'
 
 const ROLES = [
   { value: 'monitor', label: 'Monitor' },
@@ -24,7 +25,7 @@ const ROLE_COLORS: Record<string, 'primary' | 'secondary' | 'success' | 'warning
   asistente_tecnico: 'warning',
 }
 
-interface Proyecto { id: number; nombre: string; codigo: string }
+interface Proyecto { id: number; titulo: string; codigo: string }
 
 export default function Usuarios() {
   const [usuarios, setUsuarios] = useState<User[]>([])
@@ -61,6 +62,7 @@ export default function Usuarios() {
     setEditUser(u)
     setForm({
       full_name: u.full_name,
+      is_active: u.is_active,
       email: u.email,
       role: u.role,
       proyecto_id: u.proyecto_id,
@@ -86,7 +88,7 @@ export default function Usuarios() {
       setDlg(false)
       loadData()
     } catch (e: any) {
-      setError(e.response?.data?.detail ?? 'Error al guardar')
+      setError(mensajeError(e, 'Error al guardar'))
     }
   }
 
@@ -204,14 +206,23 @@ export default function Usuarios() {
               <Select value={form.proyecto_id ?? ''} label="Proyecto"
                 onChange={e => setForm(p => ({ ...p, proyecto_id: e.target.value ? Number(e.target.value) : undefined }))}>
                 <MenuItem value="">Sin proyecto</MenuItem>
-                {proyectos.map(p => <MenuItem key={p.id} value={p.id}>{p.nombre} ({p.codigo})</MenuItem>)}
+                {proyectos.map(p => <MenuItem key={p.id} value={p.id}>{p.codigo} — {p.titulo}</MenuItem>)}
               </Select>
             </FormControl>
             <TextField label="Username Nextcloud" value={form.nextcloud_username ?? ''} size="small" fullWidth
               onChange={e => setForm(p => ({ ...p, nextcloud_username: e.target.value }))} />
-            {!editUser && (
+            {(
               <TextField label="Password Nextcloud" type="password" value={form.nextcloud_password ?? ''} size="small" fullWidth
                 onChange={e => setForm(p => ({ ...p, nextcloud_password: e.target.value }))} />
+            )}
+            {editUser && (
+              <>
+                <TextField label="Restablecer contraseña (dejar vacío para no cambiar)" type="password" size="small" fullWidth
+                  value={form.password ?? ''} onChange={e => setForm(p => ({ ...p, password: e.target.value || undefined }))} />
+                <FormControlLabel label="Cuenta activa" control={
+                  <Switch checked={form.is_active ?? true} onChange={e => setForm(p => ({ ...p, is_active: e.target.checked }))} />
+                } />
+              </>
             )}
             <TextField label="Carpeta técnica" value={form.carpeta_tecnica ?? ''} size="small" fullWidth
               onChange={e => setForm(p => ({ ...p, carpeta_tecnica: e.target.value }))}

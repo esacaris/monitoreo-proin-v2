@@ -99,7 +99,6 @@ def crear_usuarios(db):
                 hashed_password=get_password_hash(f"{username}_pass2026"),
                 role=UserRole.MONITOR, is_active=True, is_superuser=is_super,
                 nextcloud_username=username,
-                nextcloud_password=f"{username}_nc_pass",
             )
             db.add(u)
             creados.append(username)
@@ -123,7 +122,6 @@ def crear_usuarios(db):
                 role=UserRole.INVESTIGADOR_PRINCIPAL,
                 proyecto_id=pid, is_active=True,
                 nextcloud_username=ip_user,
-                nextcloud_password=f"{ip_user}_nc_pass",
             )
             db.add(u)
             creados.append(ip_user)
@@ -140,7 +138,6 @@ def crear_usuarios(db):
                     role=UserRole.ASISTENTE_ADMINISTRATIVO,
                     proyecto_id=pid, is_active=True,
                     nextcloud_username=adm_user,
-                    nextcloud_password=f"{adm_user}_nc_pass",
                 )
                 db.add(u)
                 creados.append(adm_user)
@@ -157,7 +154,6 @@ def crear_usuarios(db):
                     role=UserRole.ASISTENTE_TECNICO,
                     proyecto_id=pid, is_active=True,
                     nextcloud_username=tec_user,
-                    nextcloud_password=f"{tec_user}_nc_pass",
                     carpeta_tecnica=f"Tecnico_{i}",
                 )
                 db.add(u)
@@ -183,6 +179,8 @@ def init_db():
         print("  IP BaTiO3:  batio3_admin   /  batio3_admin_pass2026")
         print("  Adm BaTiO3: batio3_adm1   /  batio3_adm1_pass2026")
         print("  Tec BaTiO3: batio3_tec1   /  batio3_tec1_pass2026")
+        print("\nIMPORTANTE: cambie estas contraseñas (icono de llave) y registre en Usuarios")
+        print("la contraseña Nextcloud real de cada cuenta.")
         print("\nBase de datos inicializada correctamente")
 
     except Exception as e:

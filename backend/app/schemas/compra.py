@@ -2,7 +2,7 @@
 Schemas de Compras y Servicios
 """
 from pydantic import BaseModel
-from typing import Optional, List
+from typing import List, Literal, Optional
 from datetime import date, datetime
 
 
@@ -32,7 +32,7 @@ class SeguimientoCompra(SeguimientoCompraBase):
 
 
 class SolicitudCompraBase(BaseModel):
-    tipo: str  # "bien" o "servicio"
+    tipo: str
     descripcion: str
     clasificador: Optional[str] = None
     codigo: Optional[str] = None
@@ -56,6 +56,7 @@ class SolicitudCompraBase(BaseModel):
 
 
 class SolicitudCompraCreate(SolicitudCompraBase):
+    tipo: Literal["bien", "servicio"]
     proyecto_id: int
 
 
@@ -88,7 +89,7 @@ class SolicitudCompra(SolicitudCompraBase):
 
 class ActualizarEtapa(BaseModel):
     """Schema para actualizar una etapa del flujo"""
-    estado: str  # "en_revision", "aprobado", "rechazado"
+    estado: Literal["en_revision", "aprobado", "rechazado"]
     responsable: Optional[str] = None
     observaciones: Optional[str] = None
     documentos_generados: Optional[str] = None

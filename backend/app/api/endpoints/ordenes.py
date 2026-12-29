@@ -8,14 +8,16 @@ from sqlalchemy.orm import Session
 from sqlalchemy import and_, or_
 
 from app.core.security import get_current_active_user
+from app.core.permissions import ADMINISTRATIVOS, GESTORES, es_miembro, exigir_proyecto, obtener_o_404
 from app.db.session import get_db
 from app.models.user import User, UserRole
 from app.models.orden_servicio import OrdenServicio
 from app.schemas.orden_servicio import (
     OrdenServicioCreate, OrdenServicioUpdate, OrdenServicio as OrdenSchema,
-    ConformidadUpdate, DocumentoOrdenUpdate,
+    ConformidadUpdate,
 )
-from app.services.nextcloud_client import get_client
+from app.services import nextcloud_client as nc
+from app.utils.archivos import leer_con_limite, nombre_seguro
 
 router = APIRouter()
 
@@ -53,12 +55,13 @@ def enrich_orden(orden: OrdenServicio) -> OrdenSchema:
     return schema
 
 
-def check_access(proyecto_id: int, user: User):
-    if user.role == UserRole.MONITOR:
-        return True
-    if user.proyecto_id != proyecto_id:
-        raise HTTPException(status_code=403, detail="Sin acceso a este proyecto")
-    return True
+def obtener_orden(id: int, user: User, db: Session, roles=None) -> OrdenServicio:
+    """Orden accesible para el usuario; un asistente técnico solo ve las suyas."""
+    orden = obtener_o_404(db, OrdenServicio, id, "Orden")
+    exigir_proyecto(orden.proyecto_id, user, db, roles=roles)
+    if user.role == UserRole.ASISTENTE_TECNICO and orden.asistente_id != user.id:
+        raise HTTPException(403, detail="Esta orden pertenece a otro asistente")
+    return orden
 
 
 @router.post("/", response_model=OrdenSchema, status_code=status.HTTP_201_CREATED)
@@ -67,10 +70,11 @@ def create_orden(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_active_user),
 ):
-    """Crear nueva orden de servicio (Admin o IP)."""
-    check_access(data.proyecto_id, current_user)
-    if current_user.role not in [UserRole.MONITOR, UserRole.INVESTIGADOR_PRINCIPAL, UserRole.ASISTENTE_ADMINISTRATIVO]:
-        raise HTTPException(status_code=403, detail="Sin permiso para crear órdenes")
+    """Crear nueva orden de servicio (Monitor, IP o Asist. Administrativo)."""
+    exigir_proyecto(data.proyecto_id, current_user, db, roles=ADMINISTRATIVOS)
+    asistente = db.get(User, data.asistente_id)
+    if not es_miembro(asistente, data.proyecto_id, db):
+        raise HTTPException(400, detail="El asistente no pertenece a este proyecto")
 
     orden = OrdenServicio(**data.model_dump())
     db.add(orden)
@@ -87,13 +91,12 @@ def list_ordenes_proyecto(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_active_user),
 ):
-    """Listar órdenes de un proyecto (IP/Monitor ven todas, asistentes ven las propias)."""
-    check_access(proyecto_id, current_user)
+    """El técnico ve las propias; Monitor, IP y Asist. Administrativo ven todas."""
+    exigir_proyecto(proyecto_id, current_user, db)
 
     q = db.query(OrdenServicio).filter(OrdenServicio.proyecto_id == proyecto_id)
 
-    # Asistente solo ve sus propias órdenes
-    if current_user.role in [UserRole.ASISTENTE_ADMINISTRATIVO, UserRole.ASISTENTE_TECNICO]:
+    if current_user.role == UserRole.ASISTENTE_TECNICO:
         q = q.filter(OrdenServicio.asistente_id == current_user.id)
 
     if tipo_asistente:
@@ -124,8 +127,8 @@ def alertas_proyecto(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_active_user),
 ):
-    """Órdenes activas con alerta (vencido, critico, nuevo_servicio, proximo)."""
-    check_access(proyecto_id, current_user)
+    """Órdenes activas con alerta (quien gestiona el pedido o da el VB)."""
+    exigir_proyecto(proyecto_id, current_user, db, roles=ADMINISTRATIVOS)
 
     ordenes = db.query(OrdenServicio).filter(
         OrdenServicio.proyecto_id == proyecto_id,
@@ -142,16 +145,8 @@ def alertas_proyecto(
 
 
 @router.get("/{id}", response_model=OrdenSchema)
-def get_orden(
-    id: int,
-    db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_active_user),
-):
-    orden = db.query(OrdenServicio).filter(OrdenServicio.id == id).first()
-    if not orden:
-        raise HTTPException(status_code=404, detail="Orden no encontrada")
-    check_access(orden.proyecto_id, current_user)
-    return enrich_orden(orden)
+def get_orden(id: int, db: Session = Depends(get_db), current_user: User = Depends(get_current_active_user)):
+    return enrich_orden(obtener_orden(id, current_user, db))
 
 
 @router.put("/{id}", response_model=OrdenSchema)
@@ -161,17 +156,38 @@ def update_orden(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_active_user),
 ):
-    """Actualizar datos de la orden (Admin o IP)."""
-    orden = db.query(OrdenServicio).filter(OrdenServicio.id == id).first()
-    if not orden:
-        raise HTTPException(status_code=404, detail="Orden no encontrada")
-    check_access(orden.proyecto_id, current_user)
-
+    orden = obtener_orden(id, current_user, db, roles=ADMINISTRATIVOS)
     for field, value in data.model_dump(exclude_none=True).items():
         setattr(orden, field, value)
     db.commit()
     db.refresh(orden)
     return enrich_orden(orden)
+
+
+@router.post("/{id}/renovar", response_model=OrdenSchema, status_code=201)
+def renovar_orden(id: int, db: Session = Depends(get_db), current_user: User = Depends(get_current_active_user)):
+    """Crea el siguiente servicio a continuación del actual, para no dejar días sin cobertura."""
+    orden = obtener_orden(id, current_user, db, roles=ADMINISTRATIVOS)
+    if orden.estado == "suspendido":
+        raise HTTPException(400, detail="El servicio está suspendido")
+    inicio = orden.fecha_inicio + timedelta(days=orden.duracion_dias)
+    ya = db.query(OrdenServicio).filter(
+        OrdenServicio.asistente_id == orden.asistente_id,
+        OrdenServicio.proyecto_id == orden.proyecto_id,
+        OrdenServicio.fecha_inicio >= inicio,
+        OrdenServicio.estado != "suspendido",
+    ).first()
+    if ya:
+        raise HTTPException(400, detail="Este servicio ya tiene una orden siguiente")
+    nueva = OrdenServicio(
+        proyecto_id=orden.proyecto_id, asistente_id=orden.asistente_id,
+        descripcion=orden.descripcion, tipo_asistente=orden.tipo_asistente,
+        fecha_inicio=inicio, duracion_dias=orden.duracion_dias,
+    )
+    db.add(nueva)
+    db.commit()
+    db.refresh(nueva)
+    return enrich_orden(nueva)
 
 
 @router.put("/{id}/conformidad", response_model=OrdenSchema)
@@ -181,24 +197,21 @@ def dar_conformidad(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_active_user),
 ):
-    """IP o Monitor dan conformidad a la orden (aprueba o rechaza)."""
-    orden = db.query(OrdenServicio).filter(OrdenServicio.id == id).first()
-    if not orden:
-        raise HTTPException(status_code=404, detail="Orden no encontrada")
-    check_access(orden.proyecto_id, current_user)
-
-    if current_user.role not in [UserRole.MONITOR, UserRole.INVESTIGADOR_PRINCIPAL]:
-        raise HTTPException(status_code=403, detail="Solo el IP o Monitor pueden dar conformidad")
-
+    """IP o Monitor dan conformidad a la orden (aprueba u observa)."""
+    orden = obtener_orden(id, current_user, db, roles=GESTORES)
+    if orden.estado == "suspendido":
+        raise HTTPException(400, detail="El servicio está suspendido")
     orden.conformidad_ip = data.aprobada
     orden.fecha_conformidad = datetime.now()
     orden.comentario_ip = data.comentario
     orden.revisado_por_id = current_user.id
-    if data.aprobada:
-        orden.estado = 'completado'
+    orden.estado = "completado" if data.aprobada else "activo"
     db.commit()
     db.refresh(orden)
     return enrich_orden(orden)
+
+
+CAMPOS_DOC = {"informe": "doc_informe_path", "data_bruta": "doc_data_bruta_path", "original": "doc_original_path"}
 
 
 @router.put("/{id}/subir-documento", response_model=OrdenSchema)
@@ -209,74 +222,44 @@ async def subir_documento_orden(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_active_user),
 ):
-    """Asistente sube documento de sustento (informe, data bruta, original)."""
-    orden = db.query(OrdenServicio).filter(OrdenServicio.id == id).first()
-    if not orden:
-        raise HTTPException(status_code=404, detail="Orden no encontrada")
-    check_access(orden.proyecto_id, current_user)
+    """Sube un documento de sustento a la carpeta Nextcloud del proyecto."""
+    orden = obtener_orden(id, current_user, db)
+    if current_user.role not in GESTORES and orden.asistente_id != current_user.id:
+        raise HTTPException(403, detail="Solo el asistente de la orden puede subir su sustento")
+    if tipo_doc not in CAMPOS_DOC:
+        raise HTTPException(400, detail="Tipo de documento no válido")
+    if not current_user.nextcloud_username or not current_user.nextcloud_password:
+        raise HTTPException(400, detail="Su usuario no tiene credenciales Nextcloud configuradas")
 
-    if current_user.role not in [UserRole.ASISTENTE_ADMINISTRATIVO, UserRole.ASISTENTE_TECNICO]:
-        raise HTTPException(status_code=403, detail="Solo asistentes pueden subir documentos de orden")
+    nombre = nombre_seguro(file.filename)
+    carpeta = orden.proyecto.nextcloud_carpeta or f"Proyecto_{orden.proyecto_id}"
+    numero = nombre_seguro(orden.numero_orden or str(orden.id))
+    path = f"{carpeta}/Administrativo/{orden.fecha_inicio.year}/Ordenes/Orden_{numero}/{tipo_doc}/{nombre}"
+    contenido = await leer_con_limite(file)
+    if not nc.upload_file(path, contenido, current_user.nextcloud_username, current_user.nextcloud_password):
+        raise HTTPException(502, detail="Nextcloud no aceptó el archivo. Verifique la conexión y sus credenciales.")
 
-    try:
-        nc = get_client()
-        # Path en Nextcloud: Administrativo/2026/Ordenes/orden_{id}/{tipo}/{filename}
-        from datetime import date as dt
-        year = orden.fecha_inicio.year
-        path = f"Administrativo/{year}/Ordenes/Orden_{orden.numero_orden or id}/{tipo_doc}/{file.filename}"
-        content = await file.read()
-        nc.upload(path, content)
-
-        if tipo_doc == 'informe':
-            orden.doc_informe_path = path
-        elif tipo_doc == 'data_bruta':
-            orden.doc_data_bruta_path = path
-        elif tipo_doc == 'original':
-            orden.doc_original_path = path
-        orden.doc_nombre = file.filename
-
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Error al subir a Nextcloud: {str(e)}")
-
+    setattr(orden, CAMPOS_DOC[tipo_doc], path)
+    orden.doc_nombre = nombre
+    if orden.conformidad_ip is False:  # sustento corregido: vuelve a revisión
+        orden.conformidad_ip = None
     db.commit()
     db.refresh(orden)
     return enrich_orden(orden)
 
 
 @router.put("/{id}/suspender", response_model=OrdenSchema)
-def suspender_orden(
-    id: int,
-    db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_active_user),
-):
+def suspender_orden(id: int, db: Session = Depends(get_db), current_user: User = Depends(get_current_active_user)):
     """Suspender el servicio — no se generarán más órdenes ni alertas."""
-    orden = db.query(OrdenServicio).filter(OrdenServicio.id == id).first()
-    if not orden:
-        raise HTTPException(status_code=404, detail="Orden no encontrada")
-    check_access(orden.proyecto_id, current_user)
-
-    if current_user.role not in [UserRole.MONITOR, UserRole.INVESTIGADOR_PRINCIPAL, UserRole.ASISTENTE_ADMINISTRATIVO]:
-        raise HTTPException(status_code=403, detail="Sin permiso para suspender servicio")
-
-    orden.estado = 'suspendido'
+    orden = obtener_orden(id, current_user, db, roles=ADMINISTRATIVOS)
+    orden.estado = "suspendido"
     db.commit()
     db.refresh(orden)
     return enrich_orden(orden)
 
 
 @router.delete("/{id}", status_code=status.HTTP_204_NO_CONTENT)
-def delete_orden(
-    id: int,
-    db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_active_user),
-):
-    orden = db.query(OrdenServicio).filter(OrdenServicio.id == id).first()
-    if not orden:
-        raise HTTPException(status_code=404, detail="Orden no encontrada")
-    check_access(orden.proyecto_id, current_user)
-
-    if current_user.role not in [UserRole.MONITOR, UserRole.INVESTIGADOR_PRINCIPAL]:
-        raise HTTPException(status_code=403, detail="Sin permiso")
-
+def delete_orden(id: int, db: Session = Depends(get_db), current_user: User = Depends(get_current_active_user)):
+    orden = obtener_orden(id, current_user, db, roles=GESTORES)
     db.delete(orden)
     db.commit()

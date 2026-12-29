@@ -5,6 +5,7 @@ import {
 } from '@mui/material'
 import { Save as SaveIcon, PictureAsPdf as PdfIcon, Add as AddIcon } from '@mui/icons-material'
 import { useAuth } from '../context/AuthContext'
+import api from '../services/api'
 import pgdService, { PGDData, ConjuntoDatos } from '../services/pgdService'
 
 const STEPS = [
@@ -93,7 +94,14 @@ export default function PGD() {
 
   const handleExportPDF = () => {
     if (!pgd?.id) return
-    window.open(pgdService.exportPDFUrl(pgd.id), '_blank')
+    api.get(`/pgd/${pgd.id}/exportar-pdf`, { responseType: 'blob' }).then(r => {
+      const url = URL.createObjectURL(r.data)
+      const a = document.createElement('a')
+      a.href = url
+      a.download = `PGD_${pgd.id}.pdf`
+      a.click()
+      URL.revokeObjectURL(url)
+    }).catch(() => setError('No se pudo generar el PDF'))
   }
 
   const handleAddConjunto = async () => {

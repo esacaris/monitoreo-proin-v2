@@ -5,33 +5,30 @@ from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, status
 from sqlalchemy.orm import Session
 import os
 import shutil
+import tempfile
 from datetime import datetime
 
 from app.core.security import get_current_active_user
 from app.core.config import settings
 from app.db.session import get_db
+from app.core.permissions import GESTORES, ADMINISTRATIVOS, exigir_proyecto
 from app.models.user import User
-from app.models.proyecto import Proyecto, EquipoProyecto
+from app.models.proyecto import Proyecto
 from app.models.hito import Hito, IndicadorHito
 from app.models.actividad import Actividad, ActividadMes
 from app.models.gasto import Gasto, ProgramacionFinanciera
+from app.utils.archivos import nombre_seguro
 from app.services.excel_importer import ExcelImporter
 
 router = APIRouter()
 
 
-def check_proyecto_access(proyecto_id: int, user: User, db: Session):
-    """Verificar acceso al proyecto"""
-    if user.role != "monitor":
-        es_miembro = db.query(EquipoProyecto).filter(
-            EquipoProyecto.proyecto_id == proyecto_id,
-            EquipoProyecto.usuario_id == user.id
-        ).first()
-        if not es_miembro:
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="Sin permiso para este proyecto"
-            )
+def _temporal(nombre: str) -> str:
+    """Ruta temporal que no depende del nombre enviado por el cliente."""
+    ext = os.path.splitext(nombre_seguro(nombre))[1][:8]
+    fd, ruta = tempfile.mkstemp(suffix=ext)
+    os.close(fd)
+    return ruta
 
 
 @router.post("/plan-operativo/{proyecto_id}")
@@ -42,14 +39,14 @@ async def import_plan_operativo(
     current_user: User = Depends(get_current_active_user)
 ):
     """Importar Plan Operativo desde Excel"""
-    check_proyecto_access(proyecto_id, current_user, db)
+    exigir_proyecto(proyecto_id, current_user, db, roles=GESTORES)
 
     proyecto = db.query(Proyecto).filter(Proyecto.id == proyecto_id).first()
     if not proyecto:
         raise HTTPException(status_code=404, detail="Proyecto no encontrado")
 
     # Guardar archivo temporalmente
-    temp_file = f"/tmp/{datetime.now().strftime('%Y%m%d_%H%M%S')}_{file.filename}"
+    temp_file = _temporal(file.filename)
     with open(temp_file, "wb") as buffer:
         shutil.copyfileobj(file.file, buffer)
 
@@ -114,6 +111,8 @@ async def import_plan_operativo(
             "errores": data.get("errores", [])
         }
 
+    except HTTPException:
+        raise
     except Exception as e:
         db.rollback()
         raise HTTPException(status_code=500, detail=f"Error al importar: {str(e)}")
@@ -131,9 +130,9 @@ async def import_matriz_hitos(
     current_user: User = Depends(get_current_active_user)
 ):
     """Importar Matriz de Hitos desde Excel"""
-    check_proyecto_access(proyecto_id, current_user, db)
+    exigir_proyecto(proyecto_id, current_user, db, roles=GESTORES)
 
-    temp_file = f"/tmp/{datetime.now().strftime('%Y%m%d_%H%M%S')}_{file.filename}"
+    temp_file = _temporal(file.filename)
     with open(temp_file, "wb") as buffer:
         shutil.copyfileobj(file.file, buffer)
 
@@ -141,13 +140,22 @@ async def import_matriz_hitos(
         importer = ExcelImporter()
         data = importer.import_matriz_hitos(temp_file)
 
+        if not data["hitos"]:
+            raise HTTPException(400, detail="No se encontraron hitos (se espera la hoja '3.1' con la columna 'Hito'). "
+                                + " ".join(data.get("errores", [])))
+
         hitos_creados = 0
         indicadores_creados = 0
+        existentes = {n for (n,) in db.query(Hito.numero_hito).filter(Hito.proyecto_id == proyecto_id)}
 
         for hito_data in data["hitos"]:
+            if hito_data["numero_hito"] in existentes:
+                continue  # reimportar no duplica
+            indicadores = hito_data.get("indicadores", [])
             hito = Hito(
                 proyecto_id=proyecto_id,
                 numero_hito=hito_data["numero_hito"],
+                descripcion="; ".join(i["descripcion_indicador"] for i in indicadores)[:500] or None,
                 duracion_meses=hito_data.get("duracion_meses"),
                 fecha_inicio=hito_data.get("fecha_inicio"),
                 fecha_fin=hito_data.get("fecha_fin")
@@ -179,6 +187,8 @@ async def import_matriz_hitos(
             "errores": data.get("errores", [])
         }
 
+    except HTTPException:
+        raise
     except Exception as e:
         db.rollback()
         raise HTTPException(status_code=500, detail=f"Error al importar: {str(e)}")
@@ -196,9 +206,9 @@ async def import_informe_trimestral(
     current_user: User = Depends(get_current_active_user)
 ):
     """Importar Informe Trimestral desde Excel"""
-    check_proyecto_access(proyecto_id, current_user, db)
+    exigir_proyecto(proyecto_id, current_user, db, roles=GESTORES)
 
-    temp_file = f"/tmp/{datetime.now().strftime('%Y%m%d_%H%M%S')}_{file.filename}"
+    temp_file = _temporal(file.filename)
     with open(temp_file, "wb") as buffer:
         shutil.copyfileobj(file.file, buffer)
 
@@ -256,6 +266,8 @@ async def import_informe_trimestral(
             "errores": data.get("errores", [])
         }
 
+    except HTTPException:
+        raise
     except Exception as e:
         db.rollback()
         raise HTTPException(status_code=500, detail=f"Error al importar: {str(e)}")
@@ -270,7 +282,7 @@ async def detectar_tipo_archivo(
     current_user: User = Depends(get_current_active_user)
 ):
     """Detectar automáticamente el tipo de archivo Excel"""
-    temp_file = f"/tmp/{datetime.now().strftime('%Y%m%d_%H%M%S')}_{file.filename}"
+    temp_file = _temporal(file.filename)
     with open(temp_file, "wb") as buffer:
         shutil.copyfileobj(file.file, buffer)
 

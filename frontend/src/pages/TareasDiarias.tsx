@@ -68,7 +68,7 @@ export default function TareasDiarias() {
     const promises: Promise<any>[] = []
 
     if (canAssign && proyectoId) {
-      promises.push(tareasService.getTareasEquipoHoy(proyectoId).then(setTareas))
+      promises.push(tareasService.getTareasEquipoHoy(proyectoId, fecha).then(setTareas))
     }
     promises.push(tareasService.getMisTareas(fecha).then(setMisTareas))
 
@@ -102,12 +102,13 @@ export default function TareasDiarias() {
   const handleCumplir = async (cumplida: boolean) => {
     if (!tareaSeleccionada) return
     try {
-      await tareasService.cumplirTarea(
+      const res = await tareasService.cumplirTarea(
         tareaSeleccionada.id, cumplida, comentarioCumplir || undefined, evidencia ?? undefined
       )
       setDlgCumplir(false)
       setComentarioCumplir('')
       setEvidencia(null)
+      if (res.aviso) setError(res.aviso)
       loadTareas()
     } catch (e: any) {
       setError(e.response?.data?.detail ?? 'Error al actualizar tarea')

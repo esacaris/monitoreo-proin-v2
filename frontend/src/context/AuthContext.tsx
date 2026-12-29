@@ -1,5 +1,6 @@
 import React, { createContext, useState, useContext, useEffect } from 'react'
 import authService, { User } from '../services/authService'
+import api from '../services/api'
 
 interface AuthContextType {
   user: User | null
@@ -12,6 +13,10 @@ interface AuthContextType {
   isAsistenteAdmin: boolean
   isAsistenteTecnico: boolean
   proyectoId: number | null
+  /** Proyectos visibles y selección activa (el Monitor no pertenece a ninguno). */
+  proyectos: { id: number; codigo: string; titulo: string }[]
+  elegirProyecto: (id: number) => void
+  recargarProyectos: () => void
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined)
@@ -41,7 +46,22 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setUser(currentUser)
   }
 
+  const [proyectos, setProyectos] = useState<AuthContextType['proyectos']>([])
+  const [elegido, setElegido] = useState<number | null>(Number(localStorage.getItem('proyecto_activo')) || null)
+
+  const recargarProyectos = () => {
+    api.get('/proyectos/').then(r => setProyectos(r.data)).catch(() => setProyectos([]))
+  }
+
+  useEffect(() => { if (user) recargarProyectos() }, [user])
+
+  const elegirProyecto = (id: number) => {
+    localStorage.setItem('proyecto_activo', String(id))
+    setElegido(id)
+  }
+
   const logout = () => {
+    setProyectos([])
     authService.logout()
     setUser(null)
   }
@@ -58,7 +78,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     isIP: role === 'investigador_principal',
     isAsistenteAdmin: role === 'asistente_administrativo',
     isAsistenteTecnico: role === 'asistente_tecnico',
-    proyectoId: user?.proyecto_id ?? authService.getProyectoId(),
+    proyectoId: user?.proyecto_id
+      ?? proyectos.find(p => p.id === elegido)?.id
+      ?? proyectos[0]?.id
+      ?? null,
+    proyectos,
+    elegirProyecto,
+    recargarProyectos,
   }
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>

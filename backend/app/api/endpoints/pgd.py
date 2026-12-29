@@ -2,10 +2,12 @@
 Endpoints Plan de Gestión de Datos (PGD CONCYTEC)
 """
 from typing import List
+from xml.sax.saxutils import escape
 from fastapi import APIRouter, Depends, HTTPException, Response
 from sqlalchemy.orm import Session
 
 from app.core.security import get_current_active_user
+from app.core.permissions import GESTORES, exigir_proyecto, obtener_o_404
 from app.db.session import get_db
 from app.models.user import User, UserRole
 from app.models.pgd import PlanGestionDatos, ConjuntoDatos
@@ -23,6 +25,7 @@ def get_pgd(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_active_user),
 ):
+    exigir_proyecto(proyecto_id, current_user, db)
     pgd = db.query(PlanGestionDatos).filter(PlanGestionDatos.proyecto_id == proyecto_id).first()
     if not pgd:
         raise HTTPException(404, detail="PGD no encontrado")
@@ -37,6 +40,7 @@ def create_pgd(
 ):
     if current_user.role not in [UserRole.MONITOR, UserRole.INVESTIGADOR_PRINCIPAL]:
         raise HTTPException(403, detail="Sin permiso")
+    exigir_proyecto(pgd_in.proyecto_id, current_user, db)
     existing = db.query(PlanGestionDatos).filter(PlanGestionDatos.proyecto_id == pgd_in.proyecto_id).first()
     if existing:
         raise HTTPException(400, detail="Ya existe un PGD para este proyecto")
@@ -59,7 +63,8 @@ def update_pgd(
     pgd = db.query(PlanGestionDatos).filter(PlanGestionDatos.id == pgd_id).first()
     if not pgd:
         raise HTTPException(404, detail="PGD no encontrado")
-    for field, value in pgd_in.model_dump(exclude_unset=True).items():
+    exigir_proyecto(pgd.proyecto_id, current_user, db, roles=GESTORES)
+    for field, value in pgd_in.model_dump(exclude_unset=True, exclude={"proyecto_id"}).items():
         setattr(pgd, field, value)
     db.commit()
     db.refresh(pgd)
@@ -76,6 +81,7 @@ def exportar_pgd_pdf(
     pgd = db.query(PlanGestionDatos).filter(PlanGestionDatos.id == pgd_id).first()
     if not pgd:
         raise HTTPException(404, detail="PGD no encontrado")
+    exigir_proyecto(pgd.proyecto_id, current_user, db)
 
     from reportlab.lib.pagesizes import A4
     from reportlab.lib import colors
@@ -103,9 +109,9 @@ def exportar_pgd_pdf(
     from app.models.proyecto import Proyecto
     proyecto = db.query(Proyecto).filter(Proyecto.id == pgd.proyecto_id).first()
     if proyecto:
-        story.append(Paragraph(f"<b>Proyecto:</b> {proyecto.titulo}", body_style))
-        story.append(Paragraph(f"<b>Código:</b> {proyecto.codigo}", body_style))
-    story.append(Paragraph(f"<b>Versión PGD:</b> {pgd.version}", body_style))
+        story.append(Paragraph(f"<b>Proyecto:</b> {escape(proyecto.titulo)}", body_style))
+        story.append(Paragraph(f"<b>Código:</b> {escape(proyecto.codigo)}", body_style))
+    story.append(Paragraph(f"<b>Versión PGD:</b> {escape(pgd.version or '')}", body_style))
     story.append(Paragraph(f"<b>Estado:</b> {pgd.estado}", body_style))
     story.append(Spacer(1, 0.2*inch))
 
@@ -132,7 +138,7 @@ def exportar_pgd_pdf(
 
     for titulo, contenido in secciones:
         story.append(Paragraph(titulo, section_style))
-        story.append(Paragraph(contenido or "— No especificado —", body_style))
+        story.append(Paragraph(escape(contenido or "— No especificado —").replace("\n", "<br/>"), body_style))
         story.append(Spacer(1, 0.15*inch))
 
     # Tabla de conjuntos de datos
@@ -177,7 +183,8 @@ def add_conjunto_datos(
     pgd = db.query(PlanGestionDatos).filter(PlanGestionDatos.id == pgd_id).first()
     if not pgd:
         raise HTTPException(404, detail="PGD no encontrado")
-    cd = ConjuntoDatos(**cd_in.model_dump(), pgd_id=pgd_id)
+    exigir_proyecto(pgd.proyecto_id, current_user, db, roles=GESTORES)
+    cd = ConjuntoDatos(**cd_in.model_dump(exclude={"proyecto_id"}), proyecto_id=pgd.proyecto_id, pgd_id=pgd_id)
     db.add(cd)
     db.commit()
     db.refresh(cd)
@@ -190,4 +197,6 @@ def list_conjuntos_datos(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_active_user),
 ):
+    pgd = obtener_o_404(db, PlanGestionDatos, pgd_id, "PGD")
+    exigir_proyecto(pgd.proyecto_id, current_user, db)
     return db.query(ConjuntoDatos).filter(ConjuntoDatos.pgd_id == pgd_id).all()

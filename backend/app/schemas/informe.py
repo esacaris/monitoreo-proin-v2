@@ -2,7 +2,7 @@
 Schemas de Informes
 """
 from pydantic import BaseModel
-from typing import Optional
+from typing import Literal, Optional
 from datetime import date, datetime
 
 
@@ -15,8 +15,6 @@ class InformeHitoBase(BaseModel):
     otros_resultados: Optional[str] = None
     problemas_tecnicos: Optional[str] = None
     problemas_admin_fin: Optional[str] = None
-    observaciones_supervision: Optional[str] = None
-    estado: str = "en_revision"
     fecha_envio: Optional[date] = None
 
 
@@ -24,19 +22,17 @@ class InformeHitoCreate(InformeHitoBase):
     hito_id: int
 
 
-class InformeHitoUpdate(BaseModel):
-    resumen_cumplimiento_indicadores: Optional[str] = None
-    autoanalisis_resultados: Optional[str] = None
-    otros_resultados: Optional[str] = None
-    problemas_tecnicos: Optional[str] = None
-    problemas_admin_fin: Optional[str] = None
+class InformeHitoUpdate(InformeHitoBase):
     observaciones_supervision: Optional[str] = None
-    estado: Optional[str] = None
+    estado: Optional[Literal["en_revision", "aprobado", "observado"]] = None
 
 
 class InformeHito(InformeHitoBase):
     id: int
     hito_id: int
+    autor_id: Optional[int] = None
+    estado: str
+    observaciones_supervision: Optional[str] = None
     created_at: datetime
 
     class Config:

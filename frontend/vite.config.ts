@@ -7,6 +7,7 @@ export default defineConfig({
   server: {
     port: 3000,
     host: true,
+    proxy: { '/api': process.env.API_PROXY ?? 'http://localhost:8000' },
     watch: {
       usePolling: true
     }

@@ -10,15 +10,14 @@ import {
 } from '@mui/icons-material'
 import proyectoService, { Proyecto } from '../services/proyectoService'
 import api from '../services/api'
+import { mensajeError } from '../services/errores'
+import { useAuth } from '../context/AuthContext'
+import ProyectoHitos from '../components/ProyectoHitos'
+import ProyectoPresupuesto from '../components/ProyectoPresupuesto'
 
 interface TabPanelProps { children?: React.ReactNode; index: number; value: number }
 function TabPanel({ children, value, index }: TabPanelProps) {
   return <div hidden={value !== index}>{value === index && <Box sx={{ p: 3 }}>{children}</Box>}</div>
-}
-
-interface Hito {
-  id: number; numero_hito: number; descripcion: string; fecha_inicio: string
-  fecha_fin: string; estado: string; porcentaje_avance_hito: number
 }
 
 interface Actividad {
@@ -36,10 +35,6 @@ interface InventarioItem {
   evaluacion?: string; responsable?: string
 }
 
-const ESTADO_HITO_COLOR: Record<string, 'success' | 'warning' | 'default' | 'error'> = {
-  completado: 'success', en_progreso: 'warning', pendiente: 'default', retrasado: 'error',
-}
-
 const ESTADO_ETAPA: Record<string, string> = {
   emision_oficio: 'Emisión Oficio', igi: 'IGI', vicerrectorado: 'Vicerrectorado',
   dga: 'DGA', abastecimiento: 'Abastecimiento', presupuesto: 'Presupuesto',
@@ -54,7 +49,9 @@ export default function ProyectoDetalle() {
   const [tab, setTab] = useState(0)
   const [proyecto, setProyecto] = useState<Proyecto | null>(null)
   const [resumen, setResumen] = useState<any>(null)
-  const [hitos, setHitos] = useState<Hito[]>([])
+  const [version, setVersion] = useState(0)
+  const [aviso, setAviso] = useState<{ tipo: 'success' | 'error'; texto: string } | null>(null)
+  const { isMonitor, isIP } = useAuth()
   const [actividades, setActividades] = useState<Actividad[]>([])
   const [compras, setCompras] = useState<Compra[]>([])
   const [inventario, setInventario] = useState<InventarioItem[]>([])
@@ -72,14 +69,12 @@ export default function ProyectoDetalle() {
       setResumen(r)
     }).catch(() => setError('No se pudo cargar el proyecto.'))
     .finally(() => setLoading(false))
-  }, [id])
+  }, [id, version])
 
   useEffect(() => {
     if (!id || !proyecto) return
     const pid = Number(id)
-    if (tab === 1) {
-      api.get(`/hitos/proyecto/${pid}`).then(r => setHitos(r.data)).catch(() => {})
-    } else if (tab === 2) {
+    if (tab === 2) {
       api.get(`/actividades/proyecto/${pid}`).then(r => setActividades(r.data)).catch(() => {})
     } else if (tab === 4) {
       api.get(`/compras/proyecto/${pid}`).then(r => setCompras(r.data)).catch(() => {})
@@ -90,6 +85,29 @@ export default function ProyectoDetalle() {
       ]).then(([m, i]) => setInventario([...m.data, ...i.data])).catch(() => {})
     }
   }, [tab, id, proyecto])
+
+  const importar = async (tipo: 'plan-operativo' | 'matriz-hitos', file: File) => {
+    const fd = new FormData()
+    fd.append('file', file)
+    try {
+      await api.post(`/importacion/${tipo}/${id}`, fd)
+      setAviso({ tipo: 'success', texto: `${file.name} importado. Revise las pestañas Hitos y Actividades.` })
+      setVersion(v => v + 1)
+    } catch (e) {
+      setAviso({ tipo: 'error', texto: mensajeError(e, 'No se pudo importar el Excel') })
+    }
+  }
+
+  const botonImportar = (tipo: 'plan-operativo' | 'matriz-hitos', texto: string) => (
+    <Button variant="outlined" component="label" size="small">
+      {texto}
+      <input type="file" hidden accept=".xlsx,.xls" onChange={e => {
+        const file = e.target.files?.[0]
+        e.target.value = ''
+        if (file) importar(tipo, file)
+      }} />
+    </Button>
+  )
 
   if (loading) return <Box display="flex" justifyContent="center" py={8}><CircularProgress /></Box>
   if (error) return <Alert severity="error">{error}</Alert>
@@ -115,7 +133,14 @@ export default function ProyectoDetalle() {
           <Typography variant="h5" fontWeight="bold">{proyecto.titulo}</Typography>
           <Typography variant="body2" color="text.secondary" fontFamily="monospace">{proyecto.codigo}</Typography>
         </Box>
+        {(isMonitor || isIP) && (
+          <Box display="flex" gap={1} flexWrap="wrap" justifyContent="flex-end">
+            {botonImportar('plan-operativo', 'Importar plan operativo')}
+            {botonImportar('matriz-hitos', 'Importar matriz de hitos')}
+          </Box>
+        )}
       </Box>
+      {aviso && <Alert severity={aviso.tipo} onClose={() => setAviso(null)} sx={{ mb: 2 }}>{aviso.texto}</Alert>}
 
       <Grid container spacing={2} sx={{ mb: 3 }}>
         <Grid item xs={6} md={3}>
@@ -200,41 +225,7 @@ export default function ProyectoDetalle() {
         </TabPanel>
 
         <TabPanel value={tab} index={1}>
-          {hitos.length === 0 ? (
-            <Typography color="text.secondary" textAlign="center" py={3}>Sin hitos registrados.</Typography>
-          ) : (
-            <TableContainer>
-              <Table size="small">
-                <TableHead>
-                  <TableRow>
-                    <TableCell>#</TableCell>
-                    <TableCell>Descripción</TableCell>
-                    <TableCell>Avance</TableCell>
-                    <TableCell>Fecha Fin</TableCell>
-                    <TableCell>Estado</TableCell>
-                  </TableRow>
-                </TableHead>
-                <TableBody>
-                  {hitos.map((h) => (
-                    <TableRow key={h.id}>
-                      <TableCell>{h.numero_hito}</TableCell>
-                      <TableCell>{h.descripcion}</TableCell>
-                      <TableCell sx={{ minWidth: 120 }}>
-                        <Box display="flex" alignItems="center" gap={1}>
-                          <LinearProgress value={h.porcentaje_avance_hito} variant="determinate" sx={{ flexGrow: 1 }} />
-                          <Typography variant="caption">{h.porcentaje_avance_hito}%</Typography>
-                        </Box>
-                      </TableCell>
-                      <TableCell>{h.fecha_fin ? new Date(h.fecha_fin).toLocaleDateString('es-PE') : '—'}</TableCell>
-                      <TableCell>
-                        <Chip label={h.estado} color={ESTADO_HITO_COLOR[h.estado] ?? 'default'} size="small" />
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </TableContainer>
-          )}
+          <ProyectoHitos key={version} proyectoId={proyecto.id} />
         </TabPanel>
 
         <TabPanel value={tab} index={2}>
@@ -277,9 +268,7 @@ export default function ProyectoDetalle() {
         </TabPanel>
 
         <TabPanel value={tab} index={3}>
-          <Typography color="text.secondary" textAlign="center" py={3}>
-            El seguimiento presupuestario detallado está disponible en la sección de Compras y Gastos.
-          </Typography>
+          <ProyectoPresupuesto proyectoId={proyecto.id} />
         </TabPanel>
 
         <TabPanel value={tab} index={4}>

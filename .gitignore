@@ -78,7 +78,6 @@ yarn-error.log*
 *.swp
 
 # Docker
-.dockerignore
 docker-compose.override.yml
 
 # Coverage

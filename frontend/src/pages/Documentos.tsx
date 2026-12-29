@@ -14,23 +14,19 @@ import api from '../services/api'
 
 interface Documento {
   id: number; titulo: string; tipo: string; descripcion?: string
-  numero_documento?: string; autor?: string; archivo_path: string
+  numero_documento?: string; autor?: string; archivo_nombre: string
   created_at: string
 }
 
-const TIPO_OPTS = [
-  'informe', 'contrato', 'resolucion', 'acta', 'oficio',
-  'presupuesto', 'planilla', 'certificado', 'otro',
-]
-
 const TIPO_LABELS: Record<string, string> = {
-  informe: 'Informe', contrato: 'Contrato', resolucion: 'Resolución',
-  acta: 'Acta', oficio: 'Oficio', presupuesto: 'Presupuesto',
-  planilla: 'Planilla', certificado: 'Certificado', otro: 'Otro',
+  informe_tecnico: 'Informe técnico', informe_financiero: 'Informe financiero', contrato: 'Contrato',
+  resolucion: 'Resolución', acta: 'Acta', oficio: 'Oficio', carta: 'Carta',
+  orden_servicio: 'Orden de servicio', orden_compra: 'Orden de compra', otro: 'Otro',
 }
+const TIPO_OPTS = Object.keys(TIPO_LABELS)
 
 export default function Documentos() {
-  const { proyectoId } = useAuth()
+  const { proyectoId, isMonitor, isIP } = useAuth()
   const [documentos, setDocumentos] = useState<Documento[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -38,7 +34,7 @@ export default function Documentos() {
   const [dialog, setDialog] = useState(false)
   const [saving, setSaving] = useState(false)
   const [file, setFile] = useState<File | null>(null)
-  const [form, setForm] = useState({ titulo: '', tipo: 'informe', descripcion: '', numero_documento: '', autor: '' })
+  const [form, setForm] = useState({ titulo: '', tipo: 'informe_tecnico', descripcion: '', numero_documento: '', autor: '' })
   const fileRef = useRef<HTMLInputElement>(null)
 
   const load = () => {
@@ -57,18 +53,14 @@ export default function Documentos() {
     setSaving(true)
     const fd = new FormData()
     fd.append('file', file)
-    fd.append('proyecto_id', String(proyectoId))
-    fd.append('tipo', form.tipo)
-    fd.append('titulo', form.titulo)
-    if (form.descripcion) fd.append('descripcion', form.descripcion)
-    if (form.numero_documento) fd.append('numero_documento', form.numero_documento)
-    if (form.autor) fd.append('autor', form.autor)
     try {
-      await api.post('/documentos/upload', fd, { params: { proyecto_id: proyectoId, tipo: form.tipo, titulo: form.titulo } })
+      const params = Object.fromEntries(
+        Object.entries({ proyecto_id: proyectoId, ...form }).filter(([, v]) => v !== ''))
+      await api.post('/documentos/upload', fd, { params })
       setSuccess('Documento subido correctamente.')
       setDialog(false)
       setFile(null)
-      setForm({ titulo: '', tipo: 'informe', descripcion: '', numero_documento: '', autor: '' })
+      setForm({ titulo: '', tipo: 'informe_tecnico', descripcion: '', numero_documento: '', autor: '' })
       load()
     } catch {
       setError('Error al subir el documento.')
@@ -83,11 +75,21 @@ export default function Documentos() {
       const url = URL.createObjectURL(r.data)
       const a = document.createElement('a')
       a.href = url
-      a.download = doc.archivo_path.split('/').pop() || doc.titulo
+      a.download = doc.archivo_nombre
       a.click()
       URL.revokeObjectURL(url)
     } catch {
       setError('No se pudo descargar el archivo.')
+    }
+  }
+
+  const handleDelete = async (doc: Documento) => {
+    if (!confirm(`¿Eliminar "${doc.titulo}"?`)) return
+    try {
+      await api.delete(`/documentos/${doc.id}`)
+      load()
+    } catch {
+      setError('No se pudo eliminar el documento.')
     }
   }
 
@@ -139,6 +141,9 @@ export default function Documentos() {
                         <DownloadIcon fontSize="small" />
                       </IconButton>
                     </Tooltip>
+                    {(isMonitor || isIP) && (
+                      <Button size="small" color="error" onClick={() => handleDelete(doc)}>Eliminar</Button>
+                    )}
                   </TableCell>
                 </TableRow>
               ))}

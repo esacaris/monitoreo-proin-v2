@@ -1,20 +1,22 @@
 """
 Aplicación principal FastAPI
 """
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
+from sqlalchemy.exc import IntegrityError
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.staticfiles import StaticFiles
 import os
 
 from app.core.config import settings
 from app.db.session import engine
 from app.db.base import Base
+from app.services.nextcloud_client import NextcloudError
 
 # Importar routers
 from app.api.endpoints import (
     auth, proyectos, hitos, actividades, gastos, inventarios,
     informes, compras, documentos, importacion,
-    tareas, nextcloud, pgd, procesamiento, usuarios, ordenes
+    tareas, nextcloud, pgd, procesamiento, usuarios, ordenes, gestion
 )
 
 # Crear tablas
@@ -40,9 +42,16 @@ app.add_middleware(
 os.makedirs(settings.UPLOAD_DIR, exist_ok=True)
 os.makedirs(settings.MEDIA_DIR, exist_ok=True)
 
-# Montar archivos estáticos
-app.mount("/uploads", StaticFiles(directory=settings.UPLOAD_DIR), name="uploads")
-app.mount("/media", StaticFiles(directory=settings.MEDIA_DIR), name="media")
+# Los archivos subidos NO se publican como estáticos: se descargan por endpoints con sesión.
+
+@app.exception_handler(IntegrityError)
+async def conflicto_datos(request: Request, exc: IntegrityError):
+    return JSONResponse(status_code=409, content={"detail": "El dato está duplicado o tiene registros relacionados"})
+
+
+@app.exception_handler(NextcloudError)
+async def fallo_nextcloud(request: Request, exc: NextcloudError):
+    return JSONResponse(status_code=502, content={"detail": str(exc)})
 
 
 @app.get("/")
@@ -78,6 +87,7 @@ app.include_router(pgd.router, prefix=f"{settings.API_V1_STR}/pgd", tags=["PGD C
 app.include_router(procesamiento.router, prefix=f"{settings.API_V1_STR}/procesamiento", tags=["Procesamiento de Datos"])
 app.include_router(usuarios.router, prefix=f"{settings.API_V1_STR}/usuarios", tags=["Usuarios"])
 app.include_router(ordenes.router, prefix=f"{settings.API_V1_STR}/ordenes", tags=["Órdenes de Servicio"])
+app.include_router(gestion.router, prefix=f"{settings.API_V1_STR}/gestion", tags=["Gestión"])
 
 
 if __name__ == "__main__":

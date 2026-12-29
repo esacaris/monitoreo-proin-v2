@@ -34,14 +34,14 @@ Sistema web completo para la gestión de proyectos de investigación del **Grupo
 - Presentación de informes trimestrales o por hito
 - Tareas diarias y seguimiento de actividades
 
-> **Prefijos por proyecto:** `batio3`, `perovskita`, `peliculas`, `nanomicro`
+> **Prefijos por proyecto:** `batio3`, `perov`, `peliculas`, `nanomicro`
 
 ---
 
 ## 🎯 Módulos del Sistema
 
 ### 1. Dashboard diferenciado por rol
-- **Monitor**: tabla de todos los proyectos + acceso rápido
+- **Monitor**: semáforo de todos los proyectos y bandeja de pendientes de conformidad
 - **Investigador Principal**: paneles de equipo + alertas de órdenes de servicio
 - **Asistentes**: tareas pendientes + órdenes propias con barra de progreso
 
@@ -49,7 +49,7 @@ Sistema web completo para la gestión de proyectos de investigación del **Grupo
 - 4 proyectos GIMAECC: BaTiO₃, Perovskita, Películas Delgadas, Nanotecnología Microbiana
 - Hitos e indicadores con % de avance
 - Cronograma de actividades mensual
-- Tabs: General · Hitos · Actividades · Compras · Inventarios · Informes
+- Tabs: General · Hitos · Actividades · Presupuesto · Compras · Inventarios · Informes
 
 ### 3. Tareas Diarias
 - Registro de cumplimiento y evidencias
@@ -105,8 +105,8 @@ Sistema web completo para la gestión de proyectos de investigación del **Grupo
 
 ### 11. Documentos
 - Subida de archivos al servidor
-- Tipos: informe, contrato, resolución, acta, oficio, presupuesto, planilla, certificado
-- Descarga directa
+- Tipos: informe técnico/financiero, contrato, resolución, acta, oficio, carta, orden de servicio/compra, otro
+- Descarga solo con sesión y acceso al proyecto
 
 ### 12. Usuarios (solo Monitor)
 - CRUD completo de usuarios
@@ -148,6 +148,8 @@ Sistema web completo para la gestión de proyectos de investigación del **Grupo
 
 ### Levantar con Docker
 
+Guía detallada: [INSTALL.md](INSTALL.md)
+
 ```bash
 git clone https://github.com/esacaris/monitoreo-proin-v2.git
 cd monitoreo-proin-v2
@@ -157,7 +159,7 @@ docker-compose up -d
 Servicios:
 - **Frontend**: http://localhost:8080
 - **Backend API**: http://localhost:8000
-- **Docs API**: http://localhost:8000/api/v1/docs
+- **Docs API**: http://localhost:8000/docs
 
 ### Inicializar base de datos con datos GIMAECC
 
@@ -174,8 +176,8 @@ Contraseña: `{username}_pass2026`
 
 - Autenticación JWT con roles en token
 - Contraseñas con bcrypt
-- CORS configurado para `gimaecc.unjbg.edu.pe:8080`
-- Protección RBAC en cada endpoint
+- Control de acceso por proyecto y rol en el servidor
+- Ver [AUDITORIA.md](AUDITORIA.md): correcciones, pendientes y lo no verificado
 - SQLAlchemy previene SQL Injection
 
 ---

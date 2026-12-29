@@ -9,7 +9,7 @@ services:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: ${DB_PASSWORD:-postgres123}
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"   # la base de datos no se expone a la red
     volumes:
       - postgres_data:/var/lib/postgresql/data
     networks:
@@ -28,7 +28,7 @@ services:
     command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
     environment:
       DATABASE_URL: postgresql://postgres:${DB_PASSWORD:-postgres123}@db:5432/gimaecc_proyectos
-      SECRET_KEY: ${SECRET_KEY:-cambiar-en-produccion-clave-segura-32chars}
+      SECRET_KEY: ${SECRET_KEY:-}
       NEXTCLOUD_URL: ${NEXTCLOUD_URL:-http://192.168.111.95:9999}
       NEXTCLOUD_ADMIN_USER: ${NEXTCLOUD_ADMIN:-admin_gimaecc}
       NEXTCLOUD_ADMIN_PASS: ${NEXTCLOUD_ADMIN_PASS:-}

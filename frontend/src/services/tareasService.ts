@@ -52,8 +52,8 @@ const tareasService = {
     return r.data
   },
 
-  async getTareasEquipoHoy(proyectoId: number): Promise<TareaDiaria[]> {
-    const r = await api.get(`/tareas/equipo/${proyectoId}/hoy`)
+  async getTareasEquipoHoy(proyectoId: number, fecha?: string): Promise<TareaDiaria[]> {
+    const r = await api.get(`/tareas/equipo/${proyectoId}/hoy`, { params: fecha ? { fecha } : {} })
     return r.data
   },
 
@@ -62,7 +62,7 @@ const tareasService = {
     return r.data
   },
 
-  async cumplirTarea(id: number, cumplida: boolean, comentario?: string, file?: File): Promise<TareaDiaria> {
+  async cumplirTarea(id: number, cumplida: boolean, comentario?: string, file?: File): Promise<{ aviso?: string }> {
     const formData = new FormData()
     formData.append('cumplida', String(cumplida))
     if (comentario) formData.append('comentario', comentario)

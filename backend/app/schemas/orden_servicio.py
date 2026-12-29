@@ -1,5 +1,5 @@
-from pydantic import BaseModel, computed_field
-from typing import Optional
+from pydantic import BaseModel, Field
+from typing import Literal, Optional
 from datetime import date, datetime, timedelta
 
 
@@ -9,9 +9,9 @@ class OrdenServicioCreate(BaseModel):
     numero_orden: Optional[str] = None
     siaf: Optional[str] = None
     descripcion: str
-    tipo_asistente: str  # 'administrativo' | 'tecnico'
+    tipo_asistente: Literal['administrativo', 'tecnico']
     fecha_inicio: date
-    duracion_dias: int = 30
+    duracion_dias: int = Field(30, ge=1, le=730)
     observaciones: Optional[str] = None
 
 
@@ -20,8 +20,7 @@ class OrdenServicioUpdate(BaseModel):
     siaf: Optional[str] = None
     descripcion: Optional[str] = None
     fecha_inicio: Optional[date] = None
-    duracion_dias: Optional[int] = None
-    estado: Optional[str] = None
+    duracion_dias: Optional[int] = Field(None, ge=1, le=730)
     observaciones: Optional[str] = None
 
 

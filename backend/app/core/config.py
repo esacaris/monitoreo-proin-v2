@@ -1,6 +1,8 @@
 """
 Configuración de la aplicación - GIMAECC UNJBG
 """
+import logging
+import secrets
 from pydantic_settings import BaseSettings
 from typing import List
 
@@ -12,7 +14,7 @@ class Settings(BaseSettings):
 
     DATABASE_URL: str = "postgresql://postgres:postgres123@db:5432/gimaecc_proyectos"
 
-    SECRET_KEY: str = "tu-secret-key-super-segura-cambiar-en-produccion"
+    SECRET_KEY: str = ""
     ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 480  # 8 horas
 
@@ -41,3 +43,10 @@ class Settings(BaseSettings):
 
 
 settings = Settings()
+
+# Una clave pública o corta permitiría falsificar sesiones: se genera una temporal.
+if len(settings.SECRET_KEY) < 32 or "cambiar" in settings.SECRET_KEY.lower():
+    logging.getLogger(__name__).warning(
+        "SECRET_KEY no configurada o insegura: se usa una temporal (las sesiones se cierran al reiniciar)."
+    )
+    settings.SECRET_KEY = secrets.token_urlsafe(48)
