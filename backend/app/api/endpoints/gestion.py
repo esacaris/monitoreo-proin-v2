@@ -15,7 +15,8 @@ from app.models.hito import Hito, IndicadorHito
 from app.models.informe import InformeHito
 from app.models.orden_servicio import OrdenServicio
 from app.models.proyecto import Proyecto
-from app.models.user import User
+from app.models.tramite import Tramite
+from app.models.user import User, UserRole
 
 router = APIRouter()
 
@@ -134,4 +135,9 @@ def pendientes(db: Session = Depends(get_db), current_user: User = Depends(get_c
         items.append({"tipo": "tarea", "id": t.id, "proyecto": codigos[t.proyecto_id],
                       "titulo": t.descripcion, "autor": nombres.get(t.asignado_a_id), "ruta": "/tareas",
                       "proyecto_id": t.proyecto_id})
+    if current_user.role == UserRole.MONITOR:
+        for tr in db.query(Tramite).filter(Tramite.proyecto_id.in_(ids), Tramite.estado == "enviado"):
+            items.insert(0, {"tipo": "trámite", "id": tr.id, "proyecto": codigos[tr.proyecto_id],
+                             "titulo": tr.asunto, "autor": nombres.get(tr.creado_por_id),
+                             "ruta": f"/tramites?ver={tr.id}", "proyecto_id": tr.proyecto_id})
     return items

@@ -23,3 +23,4 @@ from app.models.daily_task import TareaDiaria
 from app.models.pgd import PlanGestionDatos, ConjuntoDatos
 from app.models.procesamiento import ProcesamientoDatos
 from app.models.orden_servicio import OrdenServicio
+from app.models.tramite import Tramite, TramiteEvento, TramiteAdjunto

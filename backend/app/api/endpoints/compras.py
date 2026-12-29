@@ -37,22 +37,26 @@ def get_compra(solicitud_id: int, db: Session = Depends(get_db), current_user: U
     return sol
 
 
-@router.post("/", response_model=SolCompraSchema, status_code=201)
-def create_solicitud(sol_in: SolicitudCompraCreate, db: Session = Depends(get_db), current_user: User = Depends(get_current_active_user)):
-    exigir_proyecto(sol_in.proyecto_id, current_user, db, roles=ADMINISTRATIVOS)
-    data = sol_in.dict()
-    data.update(etapa_actual="emision_oficio", estado="en_tramite")
-    sol = SolicitudCompra(**data)
+def crear_solicitud(db: Session, datos: dict) -> SolicitudCompra:
+    """Crea la solicitud con todas las etapas de su flujo (sin confirmar la transacción)."""
+    sol = SolicitudCompra(**{**datos, "etapa_actual": "emision_oficio", "estado": "en_tramite"})
     db.add(sol)
     db.flush()
 
-    flujo = FLUJO_BIENES if sol_in.tipo == "bien" else FLUJO_SERVICIOS
+    flujo = FLUJO_BIENES if datos["tipo"] == "bien" else FLUJO_SERVICIOS
     for i, oficina in enumerate(flujo, 1):
         db.add(SeguimientoCompra(
             solicitud_id=sol.id, oficina=oficina, orden=i,
             estado="en_revision" if i == 1 else "pendiente",
             fecha_ingreso=date.today() if i == 1 else None,
         ))
+    return sol
+
+
+@router.post("/", response_model=SolCompraSchema, status_code=201)
+def create_solicitud(sol_in: SolicitudCompraCreate, db: Session = Depends(get_db), current_user: User = Depends(get_current_active_user)):
+    exigir_proyecto(sol_in.proyecto_id, current_user, db, roles=ADMINISTRATIVOS)
+    sol = crear_solicitud(db, sol_in.dict())
     db.commit()
     db.refresh(sol)
     return sol
@@ -94,6 +98,9 @@ def actualizar_etapa(
             sol.fecha_conformidad = hoy
     elif etapa_data.estado == "rechazado":
         sol.estado = "rechazada"
+
+    for tramite in sol.tramites:  # avisa a quien envió el trámite
+        tramite.aviso_usuario = True
 
     db.commit()
     db.refresh(sol)

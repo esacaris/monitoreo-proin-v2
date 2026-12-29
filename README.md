@@ -51,6 +51,12 @@ Sistema web completo para la gestión de proyectos de investigación del **Grupo
 - Cronograma de actividades mensual
 - Tabs: General · Hitos · Actividades · Presupuesto · Compras · Inventarios · Informes
 
+### Trámites (área usuaria → DIGIN)
+- El equipo del proyecto envía un pedido de servicio o compra con mensaje y documentos adjuntos
+- El Monitor (DIGIN) lo recibe con aviso en el menú: observa, rechaza o acepta
+- Al aceptar, se sigue oficina por oficina y quien lo envió ve dónde está
+- El asistente técnico ve sus propios trámites; IP y administrativos, los de su proyecto
+
 ### 3. Tareas Diarias
 - Registro de cumplimiento y evidencias
 - Flujo de revisión por IP

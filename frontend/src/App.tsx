@@ -19,6 +19,7 @@ import Informes from './pages/Informes'
 import Compras from './pages/Compras'
 import Inventarios from './pages/Inventarios'
 import Documentos from './pages/Documentos'
+import Tramites from './pages/Tramites'
 
 // Components
 import Layout from './components/Layout'
@@ -92,6 +93,7 @@ function AppRoutes() {
         <Route path="/compras" element={<Compras />} />
         <Route path="/inventarios" element={<Inventarios />} />
         <Route path="/documentos" element={<Documentos />} />
+        <Route path="/tramites" element={<Tramites />} />
         <Route path="/nextcloud" element={<NextcloudPage />} />
         <Route path="/procesamiento" element={<DataProcessing />} />
         <Route path="/pgd" element={

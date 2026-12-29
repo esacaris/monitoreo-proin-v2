@@ -18,7 +18,7 @@ export interface FilaPanel {
 }
 
 interface Pendiente {
-  tipo: 'orden' | 'informe' | 'tarea'; id: number; proyecto: string; proyecto_id: number
+  tipo: 'orden' | 'informe' | 'tarea' | 'trámite'; id: number; proyecto: string; proyecto_id: number
   titulo: string; autor?: string; ruta: string
 }
 

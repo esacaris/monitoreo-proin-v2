@@ -16,7 +16,7 @@ from app.services.nextcloud_client import NextcloudError
 from app.api.endpoints import (
     auth, proyectos, hitos, actividades, gastos, inventarios,
     informes, compras, documentos, importacion,
-    tareas, nextcloud, pgd, procesamiento, usuarios, ordenes, gestion
+    tareas, nextcloud, pgd, procesamiento, usuarios, ordenes, gestion, tramites
 )
 
 # Crear tablas
@@ -88,6 +88,7 @@ app.include_router(procesamiento.router, prefix=f"{settings.API_V1_STR}/procesam
 app.include_router(usuarios.router, prefix=f"{settings.API_V1_STR}/usuarios", tags=["Usuarios"])
 app.include_router(ordenes.router, prefix=f"{settings.API_V1_STR}/ordenes", tags=["Órdenes de Servicio"])
 app.include_router(gestion.router, prefix=f"{settings.API_V1_STR}/gestion", tags=["Gestión"])
+app.include_router(tramites.router, prefix=f"{settings.API_V1_STR}/tramites", tags=["Trámites"])
 
 
 if __name__ == "__main__":

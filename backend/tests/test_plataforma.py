@@ -195,3 +195,45 @@ def test_procesamiento_cientifico(client, como):
     r = client.post(f"{API}/procesamiento/electroquimica/cv", headers=tec, files={"file": ("cv.csv", cv.encode())},
                     data={"proyecto_id": pid(como), "scan_rate_mV_s": "20"})
     assert r.status_code == 200, r.text
+
+
+def test_tramite_del_area_usuaria_al_monitor(client, como):
+    tec, _ = como("batio3_tec2")
+    mon, _ = como("admin_global1")
+    url = f"{API}/tramites/"
+    datos = {"proyecto_id": pid(como), "tipo": "servicio", "asunto": "Servicio de análisis", "mensaje": "Adjunto TDR"}
+    r = client.post(url, headers=tec, data=datos,
+                    files=[("archivos", ("../tdr.pdf", b"%PDF-1", "application/pdf")),
+                           ("archivos", ("cotizacion.txt", b"100", "text/plain"))])
+    assert r.status_code == 201, r.text
+    t = r.json()
+    adjunto = t["eventos"][0]["adjuntos"][0]
+    assert adjunto["nombre"] == "tdr.pdf"
+
+    avisos = lambda h: client.get(f"{url}avisos", headers=h).json()["total"]
+    assert avisos(mon) == 1 and avisos(tec) == 0
+    assert any(x["tipo"] == "trámite" for x in client.get(f"{API}/gestion/pendientes", headers=mon).json())
+    assert client.get(f"{url}adjunto/{adjunto['id']}", headers=mon).content == b"%PDF-1"
+    for ajeno in ("perov_admin", "batio3_tec1"):
+        h = como(ajeno)[0]
+        assert client.get(f"{url}{t['id']}", headers=h).status_code == 403
+        assert client.get(f"{url}adjunto/{adjunto['id']}", headers=h).status_code == 403
+        assert client.get(url, headers=h).json() == []
+
+    responder = lambda h, **d: client.post(f"{url}{t['id']}/responder", headers=h, data=d)
+    assert responder(tec, accion="aceptar").status_code == 403
+    assert responder(mon, accion="observar").status_code == 400
+    assert responder(mon, accion="observar", mensaje="Falta firma").json()["estado"] == "observado"
+    assert avisos(tec) == 1
+    client.get(f"{url}{t['id']}", headers=tec)
+    assert avisos(tec) == 0
+    assert responder(tec, accion="reenviar", mensaje="Firmado").json()["estado"] == "enviado"
+
+    aceptado = responder(mon, accion="aceptar").json()
+    assert aceptado["estado"] == "en_tramite" and aceptado["etapa"]["oficina"] == "emision_oficio"
+    assert responder(mon, accion="aceptar").status_code == 400
+    compra = aceptado["compra"]["id"]
+    for etapa in aceptado["compra"]["etapas"]:
+        r = client.put(f"{API}/compras/{compra}/etapa/{etapa['oficina']}", headers=mon, json={"estado": "aprobado"})
+        assert r.status_code == 200, r.text
+    assert client.get(f"{url}{t['id']}", headers=tec).json()["estado"] == "atendido"
