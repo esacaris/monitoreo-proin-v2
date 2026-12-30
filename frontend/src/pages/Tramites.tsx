@@ -33,7 +33,7 @@ const ESTADOS: Record<string, { label: string; color: 'warning' | 'error' | 'inf
   rechazado: { label: 'Rechazado', color: 'error' },
 }
 const OFICINAS: Record<string, string> = {
-  emision_oficio: 'Emisión de oficio', igi: 'IGI', vicerrectorado: 'Vicerrectorado', dga: 'DGA',
+  emision_oficio: 'Emisión de oficio', igi: 'DIGIN', vicerrectorado: 'Vicerrectorado', dga: 'DGA',
   abastecimiento: 'Abastecimiento', presupuesto: 'Presupuesto', planificacion: 'Planificación',
   estudio_mercado: 'Estudio de mercado', emision_orden: 'Emisión de orden',
   recepcion_almacen: 'Recepción en almacén', informe_culminacion: 'Informe de culminación', conformidad: 'Conformidad',

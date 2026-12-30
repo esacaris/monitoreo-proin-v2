@@ -39,7 +39,7 @@ const FLUJO_SERVICIOS = [
 ]
 
 const ETAPA_LABELS: Record<string, string> = {
-  emision_oficio: 'Emisión Oficio', igi: 'IGI', vicerrectorado: 'Vicerrectorado',
+  emision_oficio: 'Emisión Oficio', igi: 'DIGIN', vicerrectorado: 'Vicerrectorado',
   dga: 'DGA', abastecimiento: 'Abastecimiento', presupuesto: 'Presupuesto',
   planificacion: 'Planificación', estudio_mercado: 'Estudio Mercado',
   emision_orden: 'Emisión Orden', recepcion_almacen: 'Recepción Almacén',

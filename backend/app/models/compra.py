@@ -82,7 +82,7 @@ class SolicitudCompra(Base):
 class OficinaFlujo(str, enum.Enum):
     """Oficinas del flujo de aprobación"""
     EMISION_OFICIO = "emision_oficio"
-    IGI = "igi"  # Instituto General de Investigación
+    IGI = "igi"  # DIGIN (antes IGI); el valor interno se conserva
     VICERRECTORADO = "vicerrectorado"  # Vicerrectorado de Investigación
     DGA = "dga"  # Dirección General de Administración
     ABASTECIMIENTO = "abastecimiento"  # Unidad de Abastecimiento
